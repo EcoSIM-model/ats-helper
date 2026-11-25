@@ -25,6 +25,10 @@ OPTIONS = {
     "soil_albedo": 0.2,
     "wind_height": None,          # None: the EcoSIM PK's "wind speed reference height [m]" of the input
     "longwave": None,             # "ats": give the standalone the sky longwave ATS computes
+    # Atmospheric CO2 [ppm] of both models. The coupled path takes it from the PK's `atmospheric CO2` (default 415 ppm); the
+    # standalone reads the January value of each year from the GHG file (about 340 ppm in 1981-82) unless `atm_co2_fix`
+    # is set. One constant for both keeps the canopy CO2, and so the stomatal opening, the same. None leaves both alone.
+    "co2_ppm": 340.0,
     "years": [1981, 1982],        # labels of the standalone years (365-day calendar)
     "days": 729,                  # run length [d] of a namelist test (an ATS input gives its own); at most 365 per year
     "history_fields": ["PSI_vr", "VSPore_vr", "rIceFLP_vr", "RootH2OUptake_vr"],

@@ -93,6 +93,14 @@ name under `--ecosim-src`/`input_data`). The living population is not in the inp
 ERT_SatePhenol values (0.1 and 300 plants m-2), any other PFT is assumed 1.0 and marked so;
 `--population TEST|PFT|GROUP=VALUE` overrides it.
 
+**Atmospheric CO2** is set to one constant in both models (`--co2-ppm`, default 340): the ATS PK's `atmospheric CO2`
+(mol/mol) in the revised input and the standalone's `atm_co2_fix` in its namelist, for the single-column tests and the
+landscapes alike, with or without the microbial model (the coupling reads the parameter and sets the canopy-air CO2 every
+hour, and the initial CO2, whatever the microbial model does). Left alone the two differ: ATS takes its default 415 ppm,
+the standalone the January value of each year of the GHG file (about 340 ppm in 1981-82), and a 75 ppm gap changes
+the stomatal opening of plants that depend on carboxylation (an evergreen column transpired about 8 % less at 415 ppm).
+A landscape namelist that fixes its own `atm_co2_fix` keeps it for both models; `--co2-ppm none` leaves both alone.
+
 Changed in the revised ATS input: the mesh becomes the graded column (default 19 layers, top layer 0.05 m,
 `--layers`, `--top-dz`), data file names are rebased to the run directory, EcoSIM partitions precipitation, the
 daily visualization the report reads is set, and the **start temperature is replaced** (default 274.15 K, both

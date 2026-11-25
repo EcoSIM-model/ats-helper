@@ -129,7 +129,7 @@ def write_mesh(dz, depth, nlayers, path, ats_src):
     m3.write_exodus(path)
 
 
-def write_ats_variant(test, ats_text, dz, depth, pair_dir, mesh_path, ndays, years, nlayers, xml_dir, pft_file):
+def write_ats_variant(test, ats_text, dz, depth, pair_dir, mesh_path, ndays, years, nlayers, xml_dir, pft_file, co2_ppm=None):
     """The test's ATS input on the graded column, with EcoSIM partitioning rain and snow.
 
     File names of the input are relative to xml_dir; they are rewritten relative to the run directory."""
@@ -169,6 +169,13 @@ def write_ats_variant(test, ats_text, dz, depth, pair_dir, mesh_path, ndays, yea
     # EcoSIM gets total precipitation and partitions it, as the standalone does
     eco = plist(root, "PKs", "EcoSIM for ATS")
     param(eco, "EcoSIM precipitation").set("value", "true")
+    if co2_ppm is not None:                                  # mol/mol; the standalone gets the same value as atm_co2_fix
+        found = [c for c in eco if c.tag == "Parameter" and c.get("name") == "atmospheric CO2"]
+        if found:
+            found[0].set("value", repr(co2_ppm * 1e-6))
+        else:
+            eco.insert(len(list(eco.findall("Parameter"))),
+                       ET.Element("Parameter", name="atmospheric CO2", type="double", value=repr(co2_ppm * 1e-6)))
     ev = plist(root, "state", "evaluators")
     tot = plist(ev, "surface-precipitation_total")
     for c in list(tot):
@@ -368,6 +375,7 @@ clm_hour_file_in   = '../clim.nc'
 clm_factor_in      = 'NO'
 soil_mgmt_in       = 'NO'
 atm_ghg_in         = '../{ghg}'
+{co2_line}
 
 lverbose        = .false.
 ldo_sp_mode     = {plants}
@@ -413,7 +421,7 @@ diag_opt    = 'nsteps'
 PLANT_HISTORY = {"RootH2OUptake_vr"}
 
 
-def write_namelist(path, name, pft_file_rel, ndays, years, ghg, history, plants=True):
+def write_namelist(path, name, pft_file_rel, ndays, years, ghg, history, plants=True, co2_ppm=None):
     """standalone namelist; plants=False is the bare-ground case (no plant model, as the coupling sets it
     when prescribed phenology is off)"""
     assert len(pft_file_rel) <= 128, "EcoSIM truncates file names at 128 characters"
@@ -422,6 +430,8 @@ def write_namelist(path, name, pft_file_rel, ndays, years, ghg, history, plants=
     Path(path).write_text(NAMELIST.format(
         name=name, pft_file=pft_file_rel, year0=years[0], year1=years[-1], ghg=ghg,
         history=",".join(f"'{f}'" for f in history), ndays=int(ndays), nhours=int(ndays) * 24,
+        co2_line=(f"atm_co2_fix        = {co2_ppm!r}               ! ppm, constant (the same as the ATS input's atmospheric CO2)"
+                  if co2_ppm is not None else "! atm_co2_fix not set: the GHG file's January value of each year"),
         plants=".true." if plants else ".false.",
         phenology_file="sp_phenol_in       = '../sp_phenol.nc'      ! PFT, population and geometry" if plants
         else "! no sp_phenol_in: bare ground"))
@@ -562,16 +572,17 @@ def write_pair(case, plan, cfg, ecosim, ats_src):
         edits.append({"set": "PKs/EcoSIM for ATS/soil surface roughness height [m]", "value": STANDALONE_ROUGHNESS})
     text = xmledit.edit_text(text, edits) if edits else text
     (pair / "ats_match.xml").write_text(write_ats_variant(
-        test.name, text, dz, p["depth"], pair, mesh, p["ndays"], years, n, test.xml.parent, plan["ats_engine"]))
+        test.name, text, dz, p["depth"], pair, mesh, p["ndays"], years, n, test.xml.parent, plan["ats_engine"],
+        cfg.get("co2_ppm")))
     write_namelist(pair / "standalone.namelist", test.name, os.path.relpath(plan["pft_file"], pair / "standalone"),
-                   p["ndays"], years, ghg, cfg["history_fields"], plants=bool(veg))
+                   p["ndays"], years, ghg, cfg["history_fields"], plants=bool(veg), co2_ppm=cfg.get("co2_ppm"))
     meta = dict(name=test.name, bare=not veg, group=veg["group"] if veg else None, pft=veg["code"] if veg else None,
                 row=veg["row"] if veg else None, lai=veg["lai"] if veg else 0.0, sai=veg["sai"] if veg else 0.0,
                 height=veg["height"] if veg else None, population=veg["population"] if veg else None,
                 population_assumed=veg["assumed"] if veg else None, forcing=p["forcing"], ndays=p["ndays"],
                 years=list(years), start_temperature=p["T0"], bottom_temperature=p["bottom_T"],
                 input_start_temperature=p["T0_input"], input_bottom_temperature=p["bottom_input"],
-                layers=n, depth=p["depth"], top_dz=float(cfg["top_dz"]))
+                layers=n, depth=p["depth"], top_dz=float(cfg["top_dz"]), co2_ppm=cfg.get("co2_ppm"))
     (pair / "pair.json").write_text(json.dumps(meta, indent=1) + "\n")
 
 
@@ -600,6 +611,11 @@ def write_readme(path, plans, cfg):
     start = ("kept as the input has it (`--start-temperature xml`)" if cfg["start_temperature"] == "xml"
              else f"{float(cfg['start_temperature']):g} K in both models, replacing the input's initial temperature "
                   "(and its fixed bottom temperature: initial + 0.28 K)")
+    co2 = cfg.get("co2_ppm")
+    co2_text = (f"one constant for both: {co2:g} ppm (the ATS PK's `atmospheric CO2`, the standalone's `atm_co2_fix`). Left alone, ATS "
+                "uses its 415 ppm default and the standalone the January value of each year of the GHG file, about 340 ppm"
+                if co2 is not None else "not matched (`--co2-ppm none`): ATS uses its 415 ppm default, the standalone the January "
+                "value of each year of the GHG file (about 340 ppm in 1981-82)")
     text = f"""# Matched pairs: ATS-EcoSIM and standalone EcoSIM
 
 Generated by `tools/ats_pairs.py pair`; do not edit by hand. Each pair is in `pairs/<test>/`.
@@ -642,6 +658,7 @@ Start temperature: {start}.
 | forcing | the hourly file the input names; standalone hour J of day d = the record at the start of that hour; precipitation = rain + snow, partitioned by EcoSIM in both runs (ATS variants: "EcoSIM precipitation" = true) |
 | dates | both start on 1 January and run the days of the table with hourly steps |
 | site | latitude and solar noon from the forcing file; soil albedo {cfg['soil_albedo']:g} as hard-coded in the coupled path; no organic matter or litter |
+| atmospheric CO2 | {co2_text} |
 | wind height | {first['wind']:g} m ({first['wind_source']}; first input); `Z0G` of the standalone climate file, with `IFLGW` = 1: measured above the canopy top, as the coupled path always does |
 
 ## Not matched

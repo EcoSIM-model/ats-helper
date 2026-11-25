@@ -51,6 +51,10 @@ def _add_pair(p):
     p.add_argument("--soil-albedo", type=float, default=d["soil_albedo"], help="standalone soil albedo")
     p.add_argument("--wind-height", type=float, default=None, help="wind reference height [m] (default: the input's)")
     p.add_argument("--longwave", choices=["ats"], default=None, help="give the standalone the sky longwave ATS computes")
+    p.add_argument("--co2-ppm", default=str(d["co2_ppm"]), metavar="PPM|none",
+                   help=f"atmospheric CO2 [ppm] of both models (default {d['co2_ppm']:g}): the ATS PK's `atmospheric CO2` and "
+                        "the standalone's `atm_co2_fix`. 'none' leaves both alone (ATS 415 ppm, the standalone the GHG file's "
+                        "January value of each year). Microbe pairs take it from the input")
     p.add_argument("--population", nargs="*", default=[], metavar="TEST|PFT|GROUP=VALUE",
                    help="living population [plants m-2], for example shrub=2 or pft_shrub_lai1=2")
     p.add_argument("--pft-file", help="PFT parameter file for the microbe pairs, when the input's own is not in the EcoSIM tree")
@@ -130,7 +134,8 @@ def _options(args):
     start = args.start_temperature
     return {"start_temperature": "xml" if start == "xml" else float(start), "layers": args.layers, "days": args.days,
             "top_dz": args.top_dz, "particle_density": args.particle_density, "soil_albedo": args.soil_albedo,
-            "wind_height": args.wind_height, "longwave": args.longwave}
+            "wind_height": args.wind_height, "longwave": args.longwave,
+            "co2_ppm": None if str(args.co2_ppm).lower() == "none" else float(args.co2_ppm)}
 
 
 def _is_microbe_case(case):
