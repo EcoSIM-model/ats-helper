@@ -292,7 +292,8 @@
         </ParameterList>
       </ParameterList>
 
-      <!-- Initial dissolved concentrations [mol/mol of liquid]
+      <!-- Initial dissolved concentrations [mol/mol of liquid]; the values are the boxsbgc porewater
+           concentrations in mol/L (e.g. DOC 1.0e-4 mol/L = 1.2 mg C/L) divided by the 55.5 mol/L of water.
            Typical soil porewater at 25 C (matches boxsbgc atmospheric equilibrium) -->
       <ParameterList name="initial conditions" type="ParameterList">
         <ParameterList name="function" type="ParameterList">
@@ -304,79 +305,79 @@
               <!-- CO2: elevated from microbial respiration -->
               <ParameterList name="dof 1 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="1.0e-3"/>
+                  <Parameter name="value" type="double" value="1.80e-5"/>
                 </ParameterList>
               </ParameterList>
               <!-- CH4: trace, near-atmospheric equilibrium -->
               <ParameterList name="dof 2 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="1.0e-7"/>
+                  <Parameter name="value" type="double" value="1.80e-9"/>
                 </ParameterList>
               </ParameterList>
               <!-- O2: dissolved from atmosphere -->
               <ParameterList name="dof 3 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="2.5e-4"/>
+                  <Parameter name="value" type="double" value="4.50e-6"/>
                 </ParameterList>
               </ParameterList>
               <!-- N2: dissolved -->
               <ParameterList name="dof 4 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="5.0e-4"/>
+                  <Parameter name="value" type="double" value="9.01e-6"/>
                 </ParameterList>
               </ParameterList>
               <!-- N2O: trace -->
               <ParameterList name="dof 5 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="1.0e-8"/>
+                  <Parameter name="value" type="double" value="1.80e-10"/>
                 </ParameterList>
               </ParameterList>
               <!-- H2: trace -->
               <ParameterList name="dof 6 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="1.0e-9"/>
+                  <Parameter name="value" type="double" value="1.80e-11"/>
                 </ParameterList>
               </ParameterList>
               <!-- Ar: dissolved -->
               <ParameterList name="dof 7 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="1.5e-5"/>
+                  <Parameter name="value" type="double" value="2.70e-7"/>
                 </ParameterList>
               </ParameterList>
               <!-- NH3: trace gas -->
               <ParameterList name="dof 8 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="1.0e-9"/>
+                  <Parameter name="value" type="double" value="1.80e-11"/>
                 </ParameterList>
               </ParameterList>
               <!-- NH4: typical soil ammonium -->
               <ParameterList name="dof 9 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="1.0e-5"/>
+                  <Parameter name="value" type="double" value="1.80e-7"/>
                 </ParameterList>
               </ParameterList>
               <!-- NO3: typical soil nitrate -->
               <ParameterList name="dof 10 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="5.0e-5"/>
+                  <Parameter name="value" type="double" value="9.01e-7"/>
                 </ParameterList>
               </ParameterList>
               <!-- NO2: trace intermediate -->
               <ParameterList name="dof 11 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="1.0e-7"/>
+                  <Parameter name="value" type="double" value="1.80e-9"/>
                 </ParameterList>
               </ParameterList>
               <!-- H1PO4: low phosphate -->
               <ParameterList name="dof 12 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="1.0e-6"/>
+                  <Parameter name="value" type="double" value="1.80e-8"/>
                 </ParameterList>
               </ParameterList>
               <!-- H2PO4: typical soil phosphate -->
               <ParameterList name="dof 13 function">
                 <ParameterList name="function-constant" type="ParameterList">
-                  <Parameter name="value" type="double" value="1.0e-5"/>
+                  <Parameter name="value" type="double" value="1.80e-7"/>
                 </ParameterList>
               </ParameterList>
             </ParameterList>

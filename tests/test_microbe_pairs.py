@@ -38,7 +38,7 @@ class ReadInputTests(unittest.TestCase):
         self.assertFalse(p["prescribed"])
         self.assertFalse(p["surface_energy_coupled"])
         self.assertTrue(all(f[0] == "constant" for f in p["forcing"].values()))
-        self.assertAlmostEqual(p["initial_mole_fractions"]["NO3"], 5e-5)
+        self.assertAlmostEqual(p["initial_mole_fractions"]["NO3"], 5e-5 / 55.5, delta=1e-9)   # the input's 5e-5 mol/L as a mole fraction
 
     def test_the_column_has_a_hundred_layers_a_daily_table_and_computed_longwave(self):
         p = microbe.read_input(COLUMN_XML, COLUMN)
@@ -128,8 +128,9 @@ class StandaloneRuleTests(unittest.TestCase):
         corgc, corgn, corgp = microbe.layer_values({"ncells": 3}, {})
         self.assertAlmostEqual(corgc[0], 20 * np.exp(-0.3))
         self.assertAlmostEqual(corgc[2], 20 * np.exp(-0.9))
-        np.testing.assert_allclose(corgn, corgc / 12)
-        np.testing.assert_allclose(corgp, corgc / 150)
+        np.testing.assert_allclose(corgn, 1000 * corgc / 12)       # g Mg-1: the standalone converts only CORGC (kg C Mg-1)
+        np.testing.assert_allclose(corgp, 1000 * corgc / 150)
+        np.testing.assert_allclose(1000 * corgc / corgn, 12.0)      # a soil C:N of 12 once CORGC is converted to g Mg-1
 
 
 @unittest.skipUnless(HAVE_PKGS and HAVE_CASES, "needs numpy, h5py, netCDF4 and the microbe case folders")
@@ -175,7 +176,11 @@ class WritePairTests(unittest.TestCase):
             self.assertAlmostEqual(float(g["CDPTH"][0, 1]), 1.0)
             self.assertAlmostEqual(float(g["THW"][0, 0]), 0.65)    # saturated
             self.assertAlmostEqual(float(g["CORGC"][0, 0]), 20 * np.exp(-0.3), places=4)
-            self.assertAlmostEqual(float(g["RSCfL"][0, 0]), 0.10 * 20 * np.exp(-0.3), places=4)
+            # litter: 10 % of the layer's concentration (g Mg-1) times the layer's soil mass per area (g m-2)
+            mass = float(g["BKDSI"][0, 0]) * float(g["CDPTH"][0, 0])
+            self.assertAlmostEqual(float(g["RSCfL"][0, 0]), 0.10 * 1000 * 20 * np.exp(-0.3) * mass, places=2)
+            self.assertAlmostEqual(float(g["CORGN"][0, 0]), 1000 * 20 * np.exp(-0.3) / 12, places=2)   # g Mg-1, C:N of 12
+            self.assertAlmostEqual(float(g["CORGR"][0, 0]), 0.0)
             ats = (pair / "ats_match.xml").read_text()
             self.assertIn("visualize ecosim state", ats)           # the biomass the report reads
             self.assertIn("../ecosim_pftpar_20261021.nc", ats)
