@@ -1,0 +1,24 @@
+<p><b>The runs.</b> The same build and conventions as the column report. <i>without chemistry</i> is
+<code>mancos_hillslope_no_chemistry.xml</code>; the third run keeps the engine but fixes EcoSIM's pH at 7.0 (the EcoSIM PK's <code>pH key</code>
+points at no field). One slope of 1000 m, 5 % grade, 100 columns of 10 m, 18 layers, one metre wide; the weathering zones are parallel to
+the surface (soil to 2 m, weathered shale 2 to 6 m, fresh shale below). Layer thicknesses: 0.03, 0.03, 0.06, 0.12, 0.24, 0.48, 0.50 and 0.54 m
+(the top 2 m), then ten of 2 m.</p>
+
+<p><b>The starting waters differ</b> between the run with chemistry (solved per zone at calcite, dolomite and gypsum equilibrium, O2 2.5e-4,
+1e-4 and 1e-6 mol/L from the soil to the fresh shale) and the one without (uniform, equal to the typed weathered-zone values, O2 1e-4): see
+the column report for the table. This is why the starting-state caution above appears.</p>
+
+<p><b>What the control shows.</b> With EcoSIM's pH fixed at 7.0 the biomass and every flux agree with the full chemistry run to better than
+0.06 % (heterotrophic carbon 1867.247 against 1867.248 g C m-2). The 2.6 % more heterotrophic biomass and the 2 to 5 % larger carbon fluxes
+of the run with chemistry, and its one third smaller oxygen uptake, are therefore **not caused by the pH**; they come from the starting waters
+and the engine. The extra biomass sits in one band of the fresh shale between 6 and 10 m below the surface, where the run with chemistry starts
+with 1e-6 mol/L of O2 instead of 1e-4; this was not isolated with an oxygen-matched run.</p>
+
+<p><b>The run with chemistry stopped.</b> PFLOTRAN aborted at day 112.64 in cell 363 (unsaturated, saturation 0.31) with "Too many reaction
+cuts"; the comparison covers days 0 to 112. The iteration does not converge with the residual on DIC, and the initial totals of <code>DON</code>
+and <code>DOP</code> in that cell are at the 1e-40 floor; zero totals are common in cells that converge, so the cause was not diagnosed.
+The run without chemistry ran the full 120 days.</p>
+
+<p><b>Other limits.</b> The derived proton source is net base on this slope (acetate net uptake outweighs CO2 production), the opposite sign to
+the column. Total H+ is negative at the start in every cell deeper than 2 m and is reset to 0 by transport. The starting waters are not
+charge-balanced, the rates and abundances are placeholders, and this is one serial realization of 112 days.</p>

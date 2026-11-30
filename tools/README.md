@@ -178,3 +178,33 @@ A launch error of one test is reported as that test's failure and the others sti
 
 Tests: `python -m unittest tests.test_ats_ecosim_pairs` (the XML edits, case folders, parameter reading, pair
 generation from a copy of `cases/pft_tests`, run classification with fake executables; no model is run).
+
+## Geochemistry report
+
+`tools/ats_geochem_report.py` writes an HTML report of one run with reactive-transport chemistry (Alquimia), or of that run
+compared with the same input without chemistry and with further runs. It is not specific to a site: species, minerals, the
+presence of a pH field, EcoSIM microbes and the mesh (a column, or a slope of columns) are discovered from the run's own output.
+It reads outputs only and runs no model.
+
+    python tools/ats_geochem_report.py RUN                                    # one run
+    python tools/ats_geochem_report.py RUN --nochem TWIN --days 140           # against the run without chemistry
+    python tools/ats_geochem_report.py RUN --nochem TWIN --compare "pH fixed=CONTROL" --notes notes.html --out report/
+
+`RUN` is a folder that holds `ats_vis_data.h5` (or has it up to three levels below). Next to it the report uses
+`ats_vis_mesh.h5` (layers, columns, maps), `bgc_sources.dat` (the EcoSIM source observations) and a log (`run.log`, found in the
+run folder or above) when they exist. The runs compared must be on the same mesh and have the same snapshot times; the window is
+the days every run reached (`--days N` shortens it). At most two comparison runs (three colours).
+
+| section | what it shows | needs |
+| --- | --- | --- |
+| The runs | role, last output and log status of each run; a caution for a run that stopped early and for runs that do not start from the same chemical state | |
+| pH | pH over time by depth, profiles, maps and the change on a slope; the fixed pH EcoSIM used in a run without chemistry (from its log) | a `pH` field |
+| Aqueous chemistry | profiles and top-layer histories of the species (`--species a,b,c`; `ALK` = total HCO3- minus total H+), tables at the first and last time, maps on a slope | species fields |
+| Minerals | change of each mineral's volume fraction, saturation indices | mineral fields |
+| Microbes (EcoSIM) | carbon biomass, share near the surface, cumulative EcoSIM sources and, with a comparison, the relative differences | `heter_biomass` (and `bgc_sources.dat`) |
+| Checks | finite fields, negative totals, negative total H+ cells, mineral range, and whether the flow is bit-identical between runs | |
+| Notes | a text or `.html` file given with `--notes`, for the context only you know (starting waters, controls, known failures) | |
+
+The report is one `report.html` (figures embedded, the layout of the pair reports) and a `metrics.json` with the numbers.
+Tests (no model is run): `python3 -m unittest tests.test_geochem_report`.
+

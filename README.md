@@ -170,6 +170,7 @@ on a build without Alquimia. What the coupling does not represent and what to de
 | [`docker/lock_pairs_case.py`](docker/lock_pairs_case.py) | writes `<case folder>/case.json` from a finished run of a case folder; refuses unless every run passed |
 | [`tools/ats_pairs.py`](tools/ats_pairs.py) | the paired-model tool below |
 | [`tools/ats_alquimia_check.py`](tools/ats_alquimia_check.py) `INPUT.xml` | static checks of an ATS-EcoSIM input with Alquimia: species list against the engine and EcoSIM's tracer slots, database closure, conditions, mineral and exchange fields, microbes counted twice (`--ats-src` also checks the EcoSIM PK source) |
+| [`tools/ats_geochem_report.py`](tools/ats_geochem_report.py) `RUN` | HTML report of a run with reactive-transport chemistry, from its outputs only: pH, aqueous chemistry, minerals, EcoSIM microbes and run checks; `--nochem RUN` and `--compare LABEL=RUN` add comparisons with a run without chemistry or a control; any site, column or slope (see [tools/README.md](tools/README.md#geochemistry-report)) |
 
 `tools/ats_pairs.py` turns a case folder into matched pairs and compares them. A case folder, for example
 [`cases/pft_tests`](cases/pft_tests) (bare ground plus PFT columns over LAI), holds ATS-EcoSIM inputs

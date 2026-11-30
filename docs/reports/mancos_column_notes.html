@@ -1,0 +1,35 @@
+<p><b>The runs.</b> Geochemistry build (ATS <code>45c59da6</code> plus the uncommitted EcoSIM PK edits, EcoSIM <code>babb11de</code>,
+PFLOTRAN 5.0.0, Alquimia 1.2.0), serial, hourly EcoSIM step. <i>without chemistry</i> is <code>mancos_column_no_chemistry.xml</code>: the
+same input with the engine replaced by transport of the same 25 species. The third run keeps the engine but stops its pH reaching
+EcoSIM (the EcoSIM PK's <code>pH key</code> points at no field), so EcoSIM sees a fixed 7.0: it isolates the pH channel.</p>
+
+<p><b>The starting waters differ, so this is not an initial-condition-matched comparison.</b> The run without chemistry starts uniform at the
+typed values of the weathered zone; the run with chemistry starts from each zone's water solved at calcite, dolomite and gypsum equilibrium
+(pH 7.8, 7.9, 8.0).</p>
+<table><caption>Starting concentrations, mol/L (column top to bottom)</caption>
+<tr><th>species</th><th>with chemistry</th><th>without chemistry</th></tr>
+<tr><td>O2</td><td>2.5e-4 (soil), 1e-4 (weathered), 1e-6 (fresh shale)</td><td>1e-4 everywhere</td></tr>
+<tr><td>DIC (HCO3-)</td><td>6.4e-4 to 4.6e-4</td><td>2.0e-3</td></tr>
+<tr><td>Ca</td><td>1.0e-2</td><td>5.0e-3</td></tr>
+<tr><td>Mg</td><td>9e-4</td><td>3.0e-3</td></tr>
+<tr><td>SO4</td><td>4.2e-2 to 5.3e-2</td><td>1.5e-2</td></tr>
+<tr><td>Na</td><td>1e-3 (soil), 8e-3, 3e-2 (shale)</td><td>8e-3</td></tr>
+<tr><td>NH4+, NO3-, phosphate, DOM, dissolved gases</td><td colspan="2">the same in both</td></tr></table>
+
+<p><b>What the control shows.</b> With EcoSIM's pH fixed at 7.0 every EcoSIM flux and the biomass agree with the full chemistry run to
+better than 0.05 %: the pH that reaches EcoSIM has no measurable effect on the microbes here (the pH stays above 6.5, so the maintenance
+respiration factor is 1, and the nitrous-acid term, which does change, feeds a trace nitrite flux). The differences between the run with
+chemistry and the one without therefore come from the starting waters and the engine. The −11 % oxygen uptake has the sign of the lower
+starting O2 in the fresh shale (0.09 mol m-2 less oxygen over its 6 m, against a 0.025 mol m-2 difference in uptake), but this was not
+isolated with an oxygen-matched run.</p>
+
+<p><b>The run with chemistry stopped.</b> PFLOTRAN aborted at day 142.25 in the top cell ("Too many reaction cuts"); the figures here
+use a rerun to day 140 that ends cleanly. In the failing cell the initial total of <code>H2(aq)</code> is at the 1e-40 floor (transport had
+reset it to 0 after EcoSIM's net H2 uptake exceeded the supply) and the residuals are on DIC and H2; zero totals also occur in cells that
+converge, so they are not shown to be the cause. <b>The cause was not diagnosed.</b> The run without chemistry ran the full 365 days:
+its heterotrophic biomass carbon falls from 118.2 g C m-2 at day 140 to 99.4 at day 365.</p>
+
+<p><b>Other limits.</b> The starting waters are not charge-balanced (anions exceed cations by 0.056 to 0.063 mol/L); total H+ is negative
+at the start in 45 of 50 cells and transport resets it to 0; oxygen is exhausted within about 10 days (with chemistry) or 30 (without) and
+nothing resupplies it (no gas phase), so CH4 production (10.8 mol m-2) is 2.5 times the CO2 production, in both versions; the rates, mineral
+abundances and pore waters are placeholders. One realization, serial.</p>
