@@ -1,8 +1,8 @@
 """Report on a matched microbe pair: ATS-EcoSIM and standalone EcoSIM side by side.
 
 Reads pairs/<test>/ats/ats_vis_data.h5 (daily), ats/bgc_sources.dat (hourly, if the input has it) and the
-standalone's hourly history files, and writes pairs/report/<test>.html (figures embedded) and
-pairs/report/index.html. The sections follow the one-year ATS-EcoSIM microbe report (biomass and its structure by
+standalone's hourly history files, and writes <test>.html (figures embedded) and index.html to
+docs/reports/<case folder name>/ (or --out). The sections follow the one-year ATS-EcoSIM microbe report (biomass and its structure by
 functional group, environment, solutes) and add the comparison with the standalone, in particular the
 transport of the dissolved species and gases: ATS moves them with the water flux between cells, the standalone
 solves its own diffusion, dissolution and gas exchange.
@@ -25,6 +25,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import netCDF4  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap, LogNorm  # noqa: E402
+
+from . import render  # noqa: E402
 
 M_C, M_N, M_P = 12.011, 14.007, 30.974
 MOLAR_WATER = 55500.0            # mol m-3 of liquid water (ATS uses 55508 at 7 C; the difference is under 0.1 %)
@@ -702,7 +704,7 @@ def read_not_matched(case):
 
 
 def build_report(case, only=None, out=None):
-    out = Path(out) if out else case.pairs_dir / "report"
+    out = Path(out) if out else render.default_report_dir(case)
     out.mkdir(parents=True, exist_ok=True)
     tests = case.tests(only)
     notes = read_not_matched(case)

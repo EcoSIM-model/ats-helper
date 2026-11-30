@@ -185,7 +185,7 @@ ATS-EcoSIM input, mesh and forcing are then generated from the namelist and the 
 | `pair CASE` | writes `CASE/pairs/<test>/`: the standalone EcoSIM case and the revised ATS input of each `<test>.xml`, plus a README of what is and is not matched | container or host |
 | `run CASE [standalone\|ats\|both]` | runs the pairs with a watchdog and writes `status.txt` per run and a summary file | container |
 | `summarize CASE` | re-evaluates finished runs from their logs, runs nothing | either |
-| `report CASE` | comparison report `CASE/pairs/report/index.html` (`<test>.html` for a landscape) with figures | container or host |
+| `report CASE` | comparison report `docs/reports/<case folder name>/index.html` (`<test>.html` for a landscape) with figures; `--out DIR` chooses another folder | container or host |
 | `all CASE` | `pair`, `run both` and `report` in turn | container |
 
 Run them inside the built container's shell (`./run_docker.sh --ubuntu`, then `cd /ats-helper`), or from the

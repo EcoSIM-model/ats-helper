@@ -3,7 +3,7 @@
     python tools/ats_pairs.py pair      CASE [--only T ...] [--start-temperature K|xml] [--population X=V ...] [...]
     python tools/ats_pairs.py run       CASE [standalone|ats|both] [--jobs N] [--only T ...] [--container NAME]
     python tools/ats_pairs.py summarize CASE [standalone|ats|both] [--only T ...] [--container NAME]
-    python tools/ats_pairs.py report    CASE [--only T ...] [--check]
+    python tools/ats_pairs.py report    CASE [--only T ...] [--check] [--out DIR]
     python tools/ats_pairs.py all       CASE [--container NAME] [--jobs N] [pair options]
 
 CASE is a folder with ATS-EcoSIM inputs (*.xml) or EcoSIM namelists (*.namelist, multi-column landscapes) and
@@ -13,7 +13,8 @@ input `pair` writes a matched standalone EcoSIM case and a revised ATS input und
 `summarize` need only the standard library. With --container NAME any command runs inside that Docker
 container, where the executables, the Python packages and the ATS meshing tools' exodus wrapper are, so
 the whole workflow needs only Docker; without it, on the host (numpy, h5py, netCDF4, matplotlib and an
-exodus wrapper).
+exodus wrapper). The reports are written to docs/reports/<case folder name>/ of the ats-helper checkout
+(--out DIR chooses another folder).
 """
 
 import argparse
@@ -98,14 +99,14 @@ def build_parser():
 
     p = sub.add_parser("report", help="write the comparison report")
     _add_common(p)
-    p.add_argument("--out", help="output directory (default: CASE/pairs/report)")
+    p.add_argument("--out", help="output directory (default: docs/reports/<case folder name>)")
     p.add_argument("--check", action="store_true", help="exit with status 1 if any graded quantity is red")
 
     p = sub.add_parser("all", help="pair, run both models and report")
     _add_common(p)
     _add_pair(p)
     _add_run(p)
-    p.add_argument("--out", help="report directory (default: CASE/pairs/report)")
+    p.add_argument("--out", help="report directory (default: docs/reports/<case folder name>)")
     p.add_argument("--check", action="store_true", help="exit with status 1 if any graded quantity is red")
     return ap
 
@@ -200,9 +201,10 @@ def do_run(case, args, only, backends, summarize=False):
 
 
 def do_report(case, args, only):
+    out = Path(args.out) if args.out else render.default_report_dir(case)
     if _is_microbe_case(case):
         from . import report_microbe                          # needs numpy, h5py, netCDF4, matplotlib
-        return report_microbe.build_report(case, only, args.out)
+        return report_microbe.build_report(case, only, out)
     from . import report, report_bare, report_hill            # needs numpy, h5py, netCDF4, matplotlib
     status = 0
     tests = case.tests(only, kind="xml")
@@ -211,12 +213,12 @@ def do_report(case, args, only):
     vegetated = case.tests(only, baseline=False, kind="xml")
     landscapes = [t.name for t in case.tests(only, kind="namelist")]
     if vegetated and (only or any(t.group is not None for t in vegetated)):   # `only` stays as asked: unpaired tests are an error then
-        status = report.build_report(case, "matched", only, args.out, args.check)
+        status = report.build_report(case, "matched", only, out, args.check)
     for name in bare:
-        if report_bare.build(case, name, args.out) and only and name in names:
+        if report_bare.build(case, name, out) and only and name in names:
             status = status or 1                              # an explicit request that could not be met
     for name in landscapes:                                   # multi-column tests: one report each
-        status = report_hill.build(case, name, args.out, args.check) or status
+        status = report_hill.build(case, name, out, args.check) or status
     if not names and not landscapes:
         print("nothing to report")
         return 1

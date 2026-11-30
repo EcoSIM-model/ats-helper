@@ -277,6 +277,36 @@ class RunnerTests(unittest.TestCase):
             self.assertIn("1 passed, 1 did not complete", path.read_text())
 
 
+class ReportFolderTests(unittest.TestCase):
+    """The comparison reports go to docs/reports/<case folder name> unless --out says otherwise."""
+
+    def run_report(self, *extra):
+        import types
+        from ats_ecosim_pairs import cli
+        got = {}
+        fake = types.SimpleNamespace(build_report=lambda case, only, out: got.setdefault("out", out) and 0)
+        with mock.patch.object(cli, "_is_microbe_case", return_value=True), \
+                mock.patch.dict(sys.modules, {"ats_ecosim_pairs.report_microbe": fake}):
+            status = cli.main(["report", str(ROOT / "cases" / "pft_tests"), *extra])
+        return status, got["out"]
+
+    @unittest.skipUnless((ROOT / "cases" / "pft_tests").is_dir(), "needs the pft_tests case")
+    def test_the_default_is_docs_reports_named_after_the_case_folder(self):
+        status, out = self.run_report()
+        self.assertEqual(status, 0)
+        self.assertEqual(out, ROOT / "docs" / "reports" / "pft_tests")
+
+    @unittest.skipUnless((ROOT / "cases" / "pft_tests").is_dir(), "needs the pft_tests case")
+    def test_out_chooses_another_folder(self):
+        status, out = self.run_report("--out", "/tmp/elsewhere")
+        self.assertEqual(out, Path("/tmp/elsewhere"))
+
+    def test_the_default_folder_function(self):
+        from ats_ecosim_pairs import render
+        case = mock.Mock(root=Path("/somewhere/my_case"))
+        self.assertEqual(render.default_report_dir(case), ROOT / "docs" / "reports" / "my_case")
+
+
 class ContainerTests(unittest.TestCase):
     def test_every_command_can_run_inside_a_container(self):
         from ats_ecosim_pairs import cli

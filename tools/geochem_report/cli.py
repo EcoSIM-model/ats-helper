@@ -11,7 +11,8 @@ def main(argv=None):
         prog="ats_geochem_report.py",
         description="HTML report of an ATS(-EcoSIM) run with reactive-transport chemistry: pH, aqueous chemistry, minerals, microbes "
                     "and run checks; optionally compared with a run without chemistry and with further runs. Reads the outputs only.",
-        epilog="Examples:\n  ats_geochem_report.py RUN_DIR\n  ats_geochem_report.py RUN_DIR --nochem TWIN_DIR --days 140 --out report/\n"
+        epilog="Examples:\n  ats_geochem_report.py RUN_DIR                      # writes docs/reports/<run folder name>/report.html\n"
+               "  ats_geochem_report.py RUN_DIR --nochem TWIN_DIR --days 140 --name my_site\n"
                "  ats_geochem_report.py RUN_DIR --nochem TWIN_DIR --compare 'EcoSIM pH 7=CONTROL_DIR'",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run", help="the run folder with chemistry (it holds ats_vis_data.h5, or a folder below it does)")
@@ -25,7 +26,8 @@ def main(argv=None):
     ap.add_argument("--notes", metavar="FILE", help="a text (paragraphs separated by blank lines) or .html file inserted as a Notes section")
     ap.add_argument("--title")
     ap.add_argument("--ymax", type=float, help="deepest depth (m) of the maps")
-    ap.add_argument("--out", help="output folder (default: RUN/geochem_report); writes report.html and metrics.json")
+    ap.add_argument("--name", help="report name: the folder docs/reports/NAME is used (default: the run folder's name)")
+    ap.add_argument("--out", help="output folder instead of docs/reports/NAME; writes report.html and metrics.json")
     a = ap.parse_args(argv)
     comps = []
     if a.nochem:
@@ -40,7 +42,7 @@ def main(argv=None):
     try:
         path = build_report(a.run, comps, out=a.out, title=a.title, days=a.days,
                             species=[s.strip() for s in a.species.split(",")] if a.species else None,
-                            notes=a.notes, ymax=a.ymax, labels={"primary": a.label} if a.label else None)
+                            notes=a.notes, ymax=a.ymax, labels={"primary": a.label} if a.label else None, name=a.name)
     except RunError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2

@@ -2,6 +2,7 @@
 import datetime
 import html
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +11,7 @@ from . import figures as F
 from .data import Run, RunError
 from .page import Page, fnum, pct, rel_pct
 
+DOCS_REPORTS = Path(__file__).resolve().parents[2] / "docs" / "reports"      # reports go to docs/reports/<name> unless --out says otherwise
 DEFAULT_SPECIES = ["HCO3-", "ALK", "Ca++", "Mg++", "Na+", "K+", "SO4--", "Cl-", "O2(aq)", "NH4+", "NO3-", "DOM1"]
 FLUX_TITLES = {"CO2": "CO2 (net source)", "CH4": "CH4 (net source)", "O2": "O2 (net source)", "N2": "N2 (net source)",
                "NH4": "NH4+ (net source)", "NO3": "NO3- (net source)", "DOC": "DOC (net source)",
@@ -432,15 +434,20 @@ def section_method(page, ctx):
            "labelled and each figure has its numbers in a table.")
 
 
-def build_report(primary, comparisons=(), out=None, title=None, days=None, species=None, notes=None, ymax=None, labels=None):
-    """primary: run folder; comparisons: [(label, folder)]. Returns the path of the HTML written."""
+def slug(text):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", text).strip("_") or "report"
+
+
+def build_report(primary, comparisons=(), out=None, title=None, days=None, species=None, notes=None, ymax=None, labels=None, name=None):
+    """primary: run folder; comparisons: [(label, folder)]. Writes report.html and metrics.json to `out`, by default
+    docs/reports/<name> (name: the primary run's folder name unless given). Returns the path of the HTML."""
     runs = [Run(primary, (labels or {}).get("primary"))] + [Run(d, lab) for lab, d in comparisons]
     names = [r.label for r in runs]
     if len(set(names)) != len(names):
         for i, r in enumerate(runs):
             r.label = f"{r.label} ({i + 1})"
     ctx = Context(runs, days)
-    out = Path(out or (runs[0].dir / "geochem_report"))
+    out = Path(out) if out else DOCS_REPORTS / slug(name or runs[0].dir.name)
     out.mkdir(parents=True, exist_ok=True)
     metrics = {"window_days": [float(ctx.days[0]), float(ctx.days[-1])], "mesh": {"mode": ctx.geom.mode, "columns": ctx.geom.ncol,
                                                                                  "layers": ctx.geom.nlayer}}

@@ -3,8 +3,8 @@
 Reads, for each vegetated test of the case folder that has both:
   ATS        pairs/<test>/ats/        surf_prop.dat (hourly), ats_vis_data.h5 (daily soil profiles)
   standalone pairs/<test>/standalone/ the EcoSIM history files
-and writes pairs/report/index.html (self-contained, figures embedded), pairs/report/figures/*.png
-and pairs/report/report.json (all metrics).
+and writes index.html (self-contained, figures embedded), figures/*.png and report.json (all metrics) to
+docs/reports/<case folder name>/ (or --out).
 
 Per test: time series of transpiration, canopy evaporation, snow depth, temperatures, ground heat
 flux and cumulative transpiration; daily scatter plots, the summer diurnal cycle and monthly totals;
@@ -31,6 +31,8 @@ import h5py
 import matplotlib
 import netCDF4
 import numpy as np
+
+from . import render
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -586,7 +588,7 @@ def configure(m, only=None):
 def build_report(m, ats_kind="matched", only=None, out=None, check=False):
     """write the report of a suite; returns an exit status (1 if check and a graded quantity is red)"""
     configure(m, only)
-    out = Path(out) if out else PAIRS / "report"
+    out = Path(out) if out else render.default_report_dir(m)
     tests = []
     for t in (t for t in m.tests(only, baseline=False, kind="xml") if t.name in META):
         ats_dir = PAIRS / t.name / "ats" if ats_kind == "matched" else SUITE_DIR / t.name

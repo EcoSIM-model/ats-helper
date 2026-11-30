@@ -230,6 +230,18 @@ class CaseTests(unittest.TestCase):
             runner.build_pairs_report(report, self.base, self.base / "case")
         self.assertTrue(report["comparison_report"].startswith("not built"))
 
+    def test_pairs_report_is_written_in_the_result_not_in_docs(self):
+        import types
+        calls = []
+        fake = types.SimpleNamespace(main=lambda argv: calls.append(argv) or 0)
+        with patch.dict("sys.modules", {"ats_ecosim_pairs": types.SimpleNamespace(cli=fake), "ats_ecosim_pairs.cli": fake}):
+            runner.build_pairs_report({}, self.base, self.base / "case", only=["t1"])
+        self.assertEqual(1, len(calls))
+        argv = calls[0]
+        self.assertEqual(["report", str(self.base / "case")], argv[:2])
+        self.assertEqual(str(self.base / "case" / "pairs/report"), argv[argv.index("--out") + 1])
+        self.assertEqual(["--only", "t1"], argv[-2:])
+
     def write_sets(self, **sets):
         path = self.base / "sources.json"
         path.write_text(json.dumps({"schema_version": 1, "default": next(iter(sets)),

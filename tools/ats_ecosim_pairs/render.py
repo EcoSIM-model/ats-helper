@@ -12,6 +12,11 @@ from .case import CaseError
 WORKSPACE = Path(__file__).resolve().parents[2]          # the ats-helper checkout
 
 
+def default_report_dir(case):
+    """where the comparison reports go unless an output folder is given: docs/reports/<case folder name> of the checkout"""
+    return WORKSPACE / "docs" / "reports" / Path(case.root).name
+
+
 def default_ecosim_src():
     """the EcoSIM source tree to take the PFT file and templates from: the development checkout if there is one"""
     for sub in ("dev/ecosim", "ecosim"):

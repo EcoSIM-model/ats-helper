@@ -23,7 +23,7 @@ Every `*.xml` and `*.namelist` of the folder is a test, named after the file. `a
 | `pair` | for each input, `pairs/<test>/`: the standalone grid, climate, phenology and namelist, the graded column mesh, the revised ATS input `ats_match.xml` and `pair.json`; plus `pairs/README.md` with what is and is not matched | numpy, h5py, netCDF4, the ATS meshing tools |
 | `run` | runs the standalone and ATS cases of the pairs with a watchdog, notes failures, starts the next test | standard library |
 | `summarize` | re-evaluates finished runs from their logs, runs nothing | standard library |
-| `report` | `pairs/report/index.html` (figures embedded) and `report.json` for the vegetated tests; `<test>.html` / `.json` for a test without prescribed phenology and for a landscape (one section per column) | numpy, h5py, netCDF4, matplotlib |
+| `report` | `docs/reports/<case folder name>/index.html` (figures embedded) and `report.json` for the vegetated tests; `<test>.html` / `.json` for a test without prescribed phenology and for a landscape (one section per column); `--out DIR` chooses another folder | numpy, h5py, netCDF4, matplotlib |
 
 With `--container NAME` any command runs inside that Docker container (the workspace is `/ats-helper` there;
 the case folder must be inside the workspace). The container has `ats`, the standalone EcoSIM executable, the
@@ -42,7 +42,7 @@ handled by `tools/ats_ecosim_pairs/microbe.py` instead of the vegetation pairs; 
 
 `pair` keeps the input's mesh and forcing (constants, or a daily table that ATS interpolates linearly, rebuilt as the
 hourly climate the standalone reads) and writes the standalone case with the same layers, soil, organic matter
-(`20 exp(-0.3 L)` as the coupled start-up), litter and calendar. `report` writes `pairs/report/<test>.html`: the
+(`20 exp(-0.3 L)` as the coupled start-up), litter and calendar. `report` writes `docs/reports/<case folder name>/<test>.html`: the
 environment, microbial biomass and its depth structure, the ATS functional groups, the dissolved solutes and gases of
 both models, and a section on **production and transport**: for ATS the change of each species' inventory against the
 cumulative EcoSIM source (the difference is what the water flux carried across the boundaries), against the
@@ -171,7 +171,7 @@ A launch error of one test is reported as that test's failure and the others sti
 
 1. Make `cases/<name>/` with the input(s) `<test>.xml` and a `data/` folder with the forcing file.
 2. `python3 tools/ats_pairs.py pair cases/<name> --dry-run` shows the plan, or the reason an input is refused.
-3. `python3 tools/ats_pairs.py all cases/<name> --container NAME`, then open `cases/<name>/pairs/report/`.
+3. `python3 tools/ats_pairs.py all cases/<name> --container NAME`, then open `docs/reports/<name>/`.
 
 `cases/pft_tests` is the example: 14 inputs (bare ground and PFT columns over LAI) sharing one forcing file;
 `cases/ert_hillslope` is the example of a namelist.
@@ -186,9 +186,9 @@ compared with the same input without chemistry and with further runs. It is not 
 presence of a pH field, EcoSIM microbes and the mesh (a column, or a slope of columns) are discovered from the run's own output.
 It reads outputs only and runs no model.
 
-    python tools/ats_geochem_report.py RUN                                    # one run
+    python tools/ats_geochem_report.py RUN                                    # one run: docs/reports/<run folder name>/report.html
     python tools/ats_geochem_report.py RUN --nochem TWIN --days 140           # against the run without chemistry
-    python tools/ats_geochem_report.py RUN --nochem TWIN --compare "pH fixed=CONTROL" --notes notes.html --out report/
+    python tools/ats_geochem_report.py RUN --nochem TWIN --compare "pH fixed=CONTROL" --notes notes.html --name my_site
 
 `RUN` is a folder that holds `ats_vis_data.h5` (or has it up to three levels below). Next to it the report uses
 `ats_vis_mesh.h5` (layers, columns, maps), `bgc_sources.dat` (the EcoSIM source observations) and a log (`run.log`, found in the
@@ -205,6 +205,7 @@ the days every run reached (`--days N` shortens it). At most two comparison runs
 | Checks | finite fields, negative totals, negative total H+ cells, mineral range, and whether the flow is bit-identical between runs | |
 | Notes | a text or `.html` file given with `--notes`, for the context only you know (starting waters, controls, known failures) | |
 
-The report is one `report.html` (figures embedded, the layout of the pair reports) and a `metrics.json` with the numbers.
+The report is one `report.html` (figures embedded, the layout of the pair reports) and a `metrics.json` with the numbers, written to
+`docs/reports/<name>/` (`--name`, default the run folder's name; `--out DIR` chooses another folder), where the pair reports go too.
 Tests (no model is run): `python3 -m unittest tests.test_geochem_report`.
 

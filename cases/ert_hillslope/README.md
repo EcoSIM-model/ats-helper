@@ -27,7 +27,7 @@ the lowest column).
 ```bash
 python3 tools/ats_pairs.py pair   cases/ert_hillslope --container NAME   # standalone case and ATS input from the namelist
 python3 tools/ats_pairs.py run    cases/ert_hillslope both --container NAME
-python3 tools/ats_pairs.py report cases/ert_hillslope --container NAME   # pairs/report/ERT6.html
+python3 tools/ats_pairs.py report cases/ert_hillslope --container NAME   # docs/reports/ert_hillslope/ERT6.html
 ```
 
 (or `all`). `pair` writes `pairs/ERT6/`: the ATS mesh, the forcing, `ats_match.xml`, and the standalone

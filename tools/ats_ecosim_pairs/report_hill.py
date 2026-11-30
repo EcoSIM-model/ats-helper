@@ -3,8 +3,8 @@
 Reads pairs/<test>/ats (surf_prop.dat with the observations of every column, ats_vis_data.h5 with the daily
 soil temperature of every cell) and pairs/<test>/standalone (the EcoSIM history files), the way report.py does
 for one column, and compares every column with the same definitions and thresholds (report.py:
-compute, DEFAULT_TOL). Writes pairs/report/<test>.html (figures embedded), pairs/report/figures/<test>_*.png and
-pairs/report/<test>.json.
+compute, DEFAULT_TOL). Writes <test>.html (figures embedded), figures/<test>_*.png and <test>.json to
+docs/reports/<case folder name>/ (or --out).
 
 What is compared per column: transpiration and canopy evaporation, snow depth and its seasons, the ATS skin and
 top soil cell against the standalone top layer, and the deeper soil temperature. What differs between the
@@ -22,6 +22,7 @@ import netCDF4
 import numpy as np
 
 from . import report as R
+from . import render
 
 plt = R.plt
 ATS_C, SA_C = R.ATS_C, R.SA_C
@@ -286,7 +287,7 @@ def build(case, name, out=None, check=False):
     R.META = {}                                       # report.compute reads the forcing file of the test from it
     R.NDAYS = int(meta["ndays"])
     R.HOURS = R.NDAYS * 24
-    out = Path(out) if out else case.pairs_dir / "report"
+    out = Path(out) if out else render.default_report_dir(case)
     ats, sa = load_ats(run_ats, meta), load_sa(run_sa, meta)
     shifts = {}
     shifts["flux"], _ = R.best_shift([(a["canopy"], s["canopy"]) for a, s in zip(ats, sa)], "corr")

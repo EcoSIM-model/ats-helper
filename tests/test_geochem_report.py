@@ -280,6 +280,19 @@ class TestCli(unittest.TestCase):
         self.assertTrue(out.strip().endswith("report.html"))
         self.assertIn("mine", (self.tmp / "o" / "report.html").read_text())
 
+    def test_the_default_folder_is_docs_reports_named_after_the_run(self):
+        from unittest import mock
+        run = write_run(self.tmp / "my_site", chemistry=True)
+        with mock.patch.object(report, "DOCS_REPORTS", self.tmp / "docs" / "reports"):
+            code, out, _ = self.run_cli(str(run))
+            self.assertEqual(0, code)
+            self.assertTrue((self.tmp / "docs" / "reports" / "my_site" / "report.html").is_file())
+            code, out, _ = self.run_cli(str(run), "--name", "other site/1")
+            self.assertTrue((self.tmp / "docs" / "reports" / "other_site_1" / "report.html").is_file())     # a safe folder name
+
+    def test_the_default_folder_is_the_checkouts_docs_reports(self):
+        self.assertEqual(ROOT / "docs" / "reports", report.DOCS_REPORTS)
+
     def test_a_missing_run_is_an_error(self):
         code, _, err = self.run_cli(str(self.tmp / "nothing"))
         self.assertEqual(2, code)

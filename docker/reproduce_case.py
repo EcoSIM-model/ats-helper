@@ -284,7 +284,8 @@ def build_pairs_report(report, run, copy_dir, only=None):
     failure is recorded and does not fail the reproduction"""
     try:
         from ats_ecosim_pairs import cli
-        code = cli.main(["report", str(copy_dir), *(["--only", *only] if only else [])])
+        code = cli.main(["report", str(copy_dir), "--out", str(copy_dir / "pairs/report"),      # in the result, not in docs/
+                         *(["--only", *only] if only else [])])
         pages = sorted((copy_dir / "pairs/report").glob("*.html"))          # index.html, or <test>.html of a landscape
         index = next((p for p in pages if p.name == "index.html"), pages[0] if pages else None)
         report["comparison_report"] = index.relative_to(run).as_posix() if code == 0 and index else f"not built (exit {code})"

@@ -1,8 +1,8 @@
 """Comparison report of the bare-ground pair: ATS-EcoSIM against standalone EcoSIM, no plants.
 
 Reads pairs/<test>/ats (the matched ATS variant) and pairs/<test>/standalone of a test without prescribed
-phenology. Writes pairs/report/<test>.html (figure embedded), pairs/report/figures/<test>_timeseries.png and
-pairs/report/<test>.json.
+phenology. Writes <test>.html (figure embedded), figures/<test>_timeseries.png and <test>.json to
+docs/reports/<case folder name>/ (or --out).
 
 With no plants there is no transpiration or canopy evaporation, so the quantities are snow depth and its
 seasons, the skin and soil temperatures, the ground heat flux and the vapor flux from the ground and snow.
@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from . import report as R
+from . import render
 
 plt = R.plt
 ORIG_C = "0.55"
@@ -143,7 +144,7 @@ def html_page(m, health, health_orig, fig_b64, out):
 def build(m, base, out=None):
     """write the report of the bare-ground pair `base`; returns an exit status"""
     R.configure(m, {base})
-    out = Path(out) if out else R.PAIRS / "report"
+    out = Path(out) if out else render.default_report_dir(m)
     ats_dir, sa_dir = R.PAIRS / base / "ats", R.PAIRS / base / "standalone"
     if not (ats_dir / "surf_prop.dat").is_file() or not list(sa_dir.glob("*.ecosim.h0.*.nc")):
         print(f"skipping {base}: missing ATS or standalone output in pairs/{base}")
