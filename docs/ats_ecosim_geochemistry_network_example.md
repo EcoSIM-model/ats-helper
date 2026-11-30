@@ -17,9 +17,9 @@ otherwise. Statements marked *derived* come from reading the code or algebra, no
 
 | code | version used here | role in the coupling |
 |---|---|---|
-| ATS | `36129c1d` branch `agraus/ecosim_microbes`, head `45c59da6`, plus the uncommitted EcoSIM-PK edits of the pH channel | the driver: flow, energy, transport, the EcoSIM PK, the Alquimia PK, the hourly clock |
+| ATS | `agraus/ecosim_microbes` at `7a9a55e7` (the EcoSIM-PK edits of the pH channel on `45c59da6`; committed locally, not pushed) | the driver: flow, energy, transport, the EcoSIM PK, the Alquimia PK, the hourly clock |
 | Amanzi | `f96df4bce` | `Alquimia_PK`, the chemistry engine wrapper, `State` |
-| EcoSIM | local branch `agraus/ecosim_ph_alkalinity`, `babb11de` (not pushed) | the microbial and plant model, run as a column kernel per ATS column |
+| EcoSIM | `agraus/ecosim_microbes` at `babb11de` (committed locally, not pushed) | the microbial and plant model, run as a column kernel per ATS column |
 | Alquimia | 1.2.0 | the interface between ATS and the engine; it carries names, totals, properties and auxiliary outputs and **no charges** |
 | PFLOTRAN | 5.0.0 | the geochemical engine (speciation, mineral kinetics, ion exchange); reads the database and uses its charges internally |
 | PETSc / compilers | 3.21; gfortran 13.3.0, CMake 3.28.3 | build |

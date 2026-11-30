@@ -174,7 +174,7 @@ unconditional `!= 0` would also let ordinary tracers keep undershoots).
 
 ## What was run for the pH channel and the proton source
 
-Builds: ATS `45c59da6` plus uncommitted PK edits, EcoSIM `agraus/ecosim_ph_alkalinity` (local, not pushed), geochemistry volume
+Builds: ATS `agraus/ecosim_microbes` at `7a9a55e7` (built from `45c59da6` plus the same edits, then uncommitted), EcoSIM `agraus/ecosim_microbes` at `babb11de` (not pushed), geochemistry volume
 `ats-helper-build-geochem-ph-amd64`; the previous build (`ats-helper-build-geochem-amd64`) is the before. All serial.
 
 | run | result |
@@ -195,7 +195,7 @@ sources; what the engine and the transport clip do with them is not budgeted).
 
 1. Decide C13 (transport and negative totals; the opt-in per component is drafted) with the ATS maintainers: with it open,
    alkalinity is dropped wherever total H+ is negative and the pH and mineral results are limited accordingly. Then
-   commit and push the EcoSIM and ATS changes of the pH channel (EcoSIM branch `agraus/ecosim_ph_alkalinity`).
+   push the EcoSIM (`babb11de`) and ATS (`7a9a55e7`) commits of the pH channel, both on `agraus/ecosim_microbes`.
 2. Replace the placeholder zone chemistry, mineral abundances and rates with site data; the run showed that pore waters must
    be initialized in equilibrium with the minerals (the first version dissolved 17 % of the calcite in 3 days).
 3. Address oxygen supply (C5), then lengthen the runs (year, parallel), then temperature (C6) and further minerals.
