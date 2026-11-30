@@ -216,7 +216,10 @@ def parse_database(path):
             t = _TOK.findall(l)
             name = t[0].strip("'")
             if kind == "primary":
-                db["primary"][name] = {}
+                try:
+                    db["primary"][name] = {"charge": float(t[2])}
+                except (IndexError, ValueError):
+                    db["primary"][name] = {}
                 continue
             first = 2 if kind == "secondary" else 3
             n = int(float(t[first - 1]))
@@ -227,7 +230,13 @@ def parse_database(path):
                     logk.append(float(v))
                 except ValueError:
                     break
-            db[kind].setdefault(name, []).append({"reactants": reactants, "logk": logk})
+            entry = {"reactants": reactants, "logk": logk}
+            if kind == "secondary":
+                try:
+                    entry["charge"] = float(t[-2])        # '... a0 charge molecular-weight'
+                except (IndexError, ValueError):
+                    pass
+            db[kind].setdefault(name, []).append(entry)
     return db
 
 
@@ -286,6 +295,75 @@ def _engine_file(pk, xml_dir, run_dir):
         if p.is_file():
             return p.resolve(), f
     return None, f
+
+
+def _species_charge(db, name):
+    if name in db["primary"] and "charge" in db["primary"][name]:
+        return db["primary"][name]["charge"]
+    for e in db["secondary"].get(name, []):
+        if "charge" in e:
+            return e["charge"]
+    return None
+
+
+def charge_from_name(name):
+    """The charge the EcoSIM PK derives from a species name (`ChargeFromName`, EcoSIM_ATS_interface.cc): the run of
+    '+' or '-' that ends the name. NH4+ +1, Ca++ +2, HPO4-- -2, Fe(OH)2+ +1; NH3(aq), DOM1 neutral."""
+    if not name or name[-1] not in "+-":
+        return 0.0
+    n = len(name) - len(name.rstrip(name[-1]))
+    return float(n) if name[-1] == "+" else -float(n)
+
+
+def _check_ph_and_alkalinity(rep, eco, chem, engines, ref, nsp):
+    """EcoSIM PK parameters `default pH [-]` and `proton component`. The component names are the engine's primary
+    species (taken from the transport state at run time) and the charges are derived from those names. The proton
+    source is  - sum(charge x source)  over EcoSIM's sources (every EcoSIM process is neutral as a whole)."""
+    dph = eco.get("default pH [-]")
+    if dph is not None and not (0.0 < float(dph) <= 14.0):
+        rep.error("PH-001", f"EcoSIM PK: `default pH [-]` is {dph}; it must be in (0, 14]")
+
+    domain = eco.get("domain name", "domain")
+    sub_pk = [pk for pk in chem if pk.get("domain name", "domain") == domain]
+    if sub_pk and "pH" not in (sub_pk[0].array("auxiliary data") or []):
+        rep.warn("PH-002", f"the chemistry PK of domain {domain!r} has no `pH` in `auxiliary data`: EcoSIM keeps the default pH "
+                           f"({dph or 7.0}) everywhere")
+
+    for removed in ("component names", "component charges [-]"):
+        if eco.get(removed) is not None or eco.sub(removed) is not None:
+            rep.error("PH-012", f"EcoSIM PK: `{removed}` is no longer a parameter (the names come from the transport state, the charges "
+                                "from the names): the PK stops at start-up; remove it")
+
+    proton = eco.get("proton component")
+    if proton is None:
+        rep.warn("PH-030", "EcoSIM PK has no `proton component`: the acid-base effect of EcoSIM's sources (mineralization, nitrification, "
+                           "uptake, respiration CO2 entering as HCO3-) does not reach the engine; with HCO3- as the carbon species a "
+                           "respiration CO2 source then adds alkalinity instead of staying neutral")
+        return
+    if proton not in ref:
+        rep.error("PH-011", f"EcoSIM PK: proton component {proton!r} is not a primary species of the engine {ref}")
+
+    # the charges the PK will use, against the database of the engine that has them
+    derived = {sp: charge_from_name(sp) for sp in ref if sp != proton}
+    for n, (_dom, path, eng, _pk) in engines.items():
+        dbname = eng["database"]
+        dbpath = (path.parent / dbname).resolve() if dbname else None
+        if dbpath is None or not dbpath.is_file():
+            continue
+        db = parse_database(dbpath)
+        for k, sp in enumerate(ref):
+            if sp == proton:
+                continue
+            zdb = _species_charge(db, sp)
+            if zdb is not None and abs(zdb - derived[sp]) > 1e-9:
+                role = f"EcoSIM slot {ECOSIM_SLOTS[k]!r}" if k < len(ECOSIM_SLOTS) else "species"
+                rep.error("PH-020", f"{role} {sp!r}: the charge derived from its name is {derived[sp]:+g}, the database says {zdb:+g}: "
+                                    "the proton source would be wrong; rename the species or fix the database entry")
+        break
+    charged = {s: z for s, z in derived.items() if z}
+    rep.info("PH-040", f"proton source: total {proton} receives - sum(z x source), z from the names, over {len(charged)} charged species "
+                       f"({', '.join(f'{s} {z:+g}' for s, z in charged.items())}); only the first {len(ECOSIM_SLOTS)} "
+                       "have EcoSIM sources")
 
 
 def check(xml_path, ats_src=None, run_dir=None):
@@ -437,6 +515,10 @@ def check(xml_path, ats_src=None, run_dir=None):
                                             "the process would be counted twice; keep microbial processes in EcoSIM")
 
     # ---- ATS side: transport lists, sources, conditions ------------------------------------------------------
+    # ---- pH and alkalinity: the engine's pH to EcoSIM, EcoSIM's charged sources to the engine's total H+ ----------
+    if microbe:
+        _check_ph_and_alkalinity(rep, eco, chem, engines, ref, nsp)
+
     conds_by_domain = {}
     for n, (domain, path, eng, pk) in engines.items():
         conds_by_domain.setdefault(domain, set()).update(eng["constraints"])

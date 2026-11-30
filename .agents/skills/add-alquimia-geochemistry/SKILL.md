@@ -30,7 +30,8 @@ Background and evidence: [the feasibility note](../../../docs/alquimia-ecosim-fe
    exchange, one constraint per initial or boundary condition, a database whose entries are copied, not invented.
 5. **Edit the ATS input** as in [the coupling contract](references/coupling-contract.md): PK tree and PK lists,
    `chemistry alquimia` PKs, geochemical conditions in place of function initial conditions, sources by the engine's
-   names, state fields of minerals and exchange sites, surface liquid properties. Keep `subcycle {0, 0}`; keep
+   names, state fields of minerals and exchange sites, surface liquid properties, and the EcoSIM PK's pH and proton-source
+   parameters (`default pH [-]`, `proton component`). Keep `subcycle {0, 0}`; keep
    diffusion off (it failed in the coupled control); leave `temperature key` out while the database has
    data only at 25 C.
 6. **Check, then run in steps.**
@@ -38,7 +39,7 @@ Background and evidence: [the feasibility note](../../../docs/alquimia-ecosim-fe
    every WARN. Run the chemistry-free control for a few days. Only then run with chemistry for a few days and read
    PFLOTRAN's messages first. Compare a conserved quantity (total Ca, total S, total C plus sources) before and
    after, and look for negative concentrations, which operator splitting with EcoSIM can produce.
-7. **Report** the build and revisions used, input and engine checksums, the species table (slot, engine name), what
+7. **Report** (the figures and tables: `python3 tools/ats_geochem_report.py RUN --nochem TWIN`, see tools/README.md) the build and revisions used, input and engine checksums, the species table (slot, engine name), what
    each process is owned by, checks and runs actually done with their length, and what is unvalidated. A parse or
    checker pass is not a chemistry validation; a short run is not a weathering result.
 

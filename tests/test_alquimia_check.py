@@ -206,6 +206,57 @@ class TestContracts(Work):
         self.assertIn("XML-010", self.codes(self.run_check(), "ERROR"))
 
 
+class TestPhAndAlkalinity(Work):
+    """EcoSIM PK: `default pH [-]` and `proton component`; the component names come from the state at run time and the
+    charges are derived from the names."""
+
+    def test_charge_from_name(self):
+        for name, z in (("NH4+", 1), ("Ca++", 2), ("Fe+++", 3), ("H+", 1), ("Acetate-", -1), ("HPO4--", -2), ("SO4--", -2),
+                        ("H2PO4-", -1), ("Fe(OH)2+", 1), ("Fe(OH)4-", -1), ("NH3(aq)", 0), ("DOM1", 0), ("O2(aq)", 0),
+                        ("CO2(g)", 0), ("", 0)):
+            self.assertEqual(float(z), chk.charge_from_name(name), name)
+
+    def test_the_cases_state_the_proton_source(self):
+        rep = self.run_check()
+        self.assertIn("PH-040", self.codes(rep, "INFO"))
+        self.assertEqual(set(), {c for c in self.codes(rep) if c.startswith("PH-") and c != "PH-040"})
+        text = " ".join(i["message"] for i in rep.items if i["code"] == "PH-040")
+        for s in ("HCO3- -1", "NH4+ +1", "HPO4-- -2", "Acetate- -1"):
+            self.assertIn(s, text)
+
+    def test_a_name_whose_charge_differs_from_the_database_is_an_error(self):
+        self.edit("data/mancos-pflotran.dat", "2.5 1.0 18.0385", "2.5 -1.0 18.0385")        # NH4+ with charge -1
+        self.assertIn("PH-020", self.codes(self.run_check(), "ERROR"))
+
+    def test_removed_parameters_are_errors(self):
+        self.edit(XML, '<Parameter name="proton component" type="string" value="H+" />',
+                  '<Parameter name="proton component" type="string" value="H+" />\n'
+                  '<Parameter name="component names" type="Array(string)" value="{HCO3-, H+}" />')
+        self.assertIn("PH-012", self.codes(self.run_check(), "ERROR"))
+
+    def test_the_charge_table_is_gone(self):
+        self.edit(XML, '<Parameter name="proton component" type="string" value="H+" />',
+                  '<Parameter name="proton component" type="string" value="H+" />\n'
+                  '<ParameterList name="component charges [-]" type="ParameterList"><Parameter name="NH4+" type="double" value="1.0" /></ParameterList>')
+        self.assertIn("PH-012", self.codes(self.run_check(), "ERROR"))
+
+    def test_no_proton_component_warns_that_acidity_does_not_reach_the_engine(self):
+        self.edit(XML, '<Parameter name="proton component" type="string" value="H+" />', "")
+        self.assertIn("PH-030", self.codes(self.run_check(), "WARN"))
+
+    def test_the_proton_component_must_be_a_species(self):
+        self.edit(XML, 'name="proton component" type="string" value="H+"', 'name="proton component" type="string" value="Hplus"')
+        self.assertIn("PH-011", self.codes(self.run_check(), "ERROR"))
+
+    def test_default_ph_must_be_a_ph(self):
+        self.edit(XML, 'name="default pH [-]" type="double" value="7.0"', 'name="default pH [-]" type="double" value="0.0"')
+        self.assertIn("PH-001", self.codes(self.run_check(), "ERROR"))
+
+    def test_a_chemistry_without_ph_output_leaves_ecosim_at_the_default(self):
+        self.edit(XML, 'value="{pH, mineral_saturation_index, mineral_reaction_rate}"', 'value="{mineral_saturation_index, mineral_reaction_rate}"')
+        self.assertIn("PH-002", self.codes(self.run_check(), "WARN"))
+
+
 class TestPKSource(Work):
     LINE = '  Epetra_MultiVector& mole_fraction= *(S_->GetPtrW<CompositeVector>(mole_fraction_key_, Tags::DEFAULT, "subsurface transport")->ViewComponent("cell",false));\n'
 

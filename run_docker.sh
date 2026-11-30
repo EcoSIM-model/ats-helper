@@ -96,6 +96,8 @@ image_arch=$(docker image inspect --format '{{.Architecture}}' "$image_name")
 image_id=$(docker image inspect --format '{{.Id}}' "$image_name")
 build_volume="ats-helper-build-$image_arch"
 if [[ "$geochemistry" == true ]]; then build_volume="ats-helper-build-geochem-$image_arch"; fi
+# A volume of another name keeps an earlier build: a build refuses a volume whose cached EcoSIM is another commit.
+if [[ -n "${ATS_HELPER_BUILD_VOLUME:-}" ]]; then build_volume="$ATS_HELPER_BUILD_VOLUME"; fi
 
 docker_context=$(docker context show)
 session_mode=shell

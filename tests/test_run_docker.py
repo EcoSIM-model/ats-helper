@@ -133,6 +133,11 @@ class LauncherTests(unittest.TestCase):
         self.assertIn('type=volume,source=ats-helper-build-geochem-arm64,target=/ats-build', create)
         self.assertIn('ATS_GEOCHEMISTRY=1', create)
 
+    def test_build_volume_can_be_named_to_keep_an_earlier_build(self):
+        result = self.launch('--build-ats-ecosim', '--geochemistry', ATS_HELPER_BUILD_VOLUME='my-other-build')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('type=volume,source=my-other-build,target=/ats-build', self.create_call())
+
     def test_default_build_is_unchanged(self):
         result = self.launch('--build-ats-ecosim')
         self.assertEqual(result.returncode, 0, result.stderr)

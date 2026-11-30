@@ -41,5 +41,17 @@ library and rerun the chemistry-free control before the chemistry run. Other har
 `"subsurface energy"` for temperature (line 1503), which is the name of the energy PK in the bundled trees; keep that PK
 name or change both. The checker's `SRC-002` no longer fires on the changed file.
 
-If a pH or alkalinity channel is wanted, that is a new exchanged field: use
-[extend-ats-ecosim-interface](../../extend-ats-ecosim-interface/SKILL.md) (`PH_vr` in `SoilBGCDataType.F90` is the target for pH).
+## pH and alkalinity (EcoSIM PK and EcoSIM, both needed)
+
+The engine's pH and the proton source need two changes that must be built together, because `EcoEnvironment` gained a
+`ph` matrix (the C struct changed):
+
+- ATS: `EcoSIM_ATS_interface.cc/.hh`, `data/EcoContainers.hh`, `data/EcoMemory.cc` (the PK reads the engine's `pH` field, the
+  default pH, takes the component names from the transport state, derives the charges from the names and the proton source from `proton component`);
+- EcoSIM: `f90src/ATSUtils/` (`EcoContainers.F90`, `ATSCPLMod.F90`, `SharedDataMod.F90`, `ATSTracerMapMod.F90`
+  `SetPHFromATS`, and its calls in `ATSEcoSIMInitMod.F90` and `ATSEcoSIMAdvanceMod.F90`).
+
+Without the EcoSIM side a new ATS fails the container-size guard; without it EcoSIM sees pH 0 (see the feasibility note, C7).
+`docker/build-ats-ecosim.sh` builds only EcoSIM's **committed** HEAD and refuses a volume whose cached EcoSIM is another commit:
+commit EcoSIM, then build into a volume of its own (`ATS_HELPER_BUILD_VOLUME=<name> ./run_docker.sh --build-ats-ecosim
+--geochemistry`), which also keeps the earlier build as a before-and-after baseline.

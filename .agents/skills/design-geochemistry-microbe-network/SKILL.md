@@ -20,8 +20,9 @@ Background: [the feasibility note](../../../docs/alquimia-ecosim-feasibility.md)
    decision: an abiotic proxy in the engine, stated as such, or a new EcoSIM channel. Do not let two models hold the
    same pool (soil organic carbon in EcoSIM or as an engine pseudo-mineral, not both).
 3. **Walk the channels** in the table: for each species or quantity say whether it moves from EcoSIM to the engine,
-   back, both, or not at all, and what that omission does (no proton slot: nitrification and nutrient uptake do not
-   change alkalinity; no pH channel: `PH_vr` is not set in the coupled path; slot 0 is dissolved CO2 in EcoSIM and total
+   back, both, or not at all, and what that omission does (pH reaches EcoSIM's `PH_vr` from the engine and EcoSIM's charged sources become a total-H+ source, `- sum z S`: check
+   that the engine's species names carry their charges (`NH4+`, `HPO4--`: the PK derives each charge from the trailing signs); a slot mapped to `HCO3-` needs that source or
+   respiration CO2 adds alkalinity; slot 0 is dissolved CO2 in EcoSIM and total
    inorganic carbon in the engine; no gas phase: O2 and CO2 do not exchange with the atmosphere).
 4. **Fix the species list** from the result: EcoSIM's 17 slots first, then the geochemical species the network
    needs, with the engine's name for each slot. For every added species ask whether EcoSIM also changes it.

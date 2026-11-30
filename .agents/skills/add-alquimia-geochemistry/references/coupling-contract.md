@@ -19,6 +19,17 @@ Alquimia inputs of `ats-regression-tests/07_reactive_transport`. Paths are relat
   [`XML-010/011`], not 17: `Transport_ATS` registers every species for a `field` source and reads one value per species from the
   fields, so a source with 17 fields makes it read past the end for the others (they become garbage, up to 1e290, without any error).
   EcoSIM fills the first 17 and the rest stay 0.
+- pH and alkalinity (EcoSIM PK, needs the EcoSIM build with the `ph` field; see build-and-source.md): the engine's `pH`
+  (the chemistry PK must list `pH` in `auxiliary data` [`PH-002`]) is read as `ph key` (default `pH`, subsurface domain) and
+  reaches EcoSIM's `PH_vr`; `default pH [-]` (7.0) is used where it is unset [`PH-001`]. The proton source of the engine is
+  `- sum z S` over EcoSIM's sources: give the EcoSIM PK `proton component` (`H+`) and nothing else. The component names are
+  taken from the transport state (the engine's primary species, in its order) and each charge is derived from its name, the
+  run of `+` or `-` that ends it (`NH4+` +1, `HPO4--` -2, `NH3(aq)` and `DOM1` 0); the checker compares every derived charge
+  with the database [`PH-020`], so a species named against its charge is an error, and `component names` or
+  `component charges [-]` left in the EcoSIM PK list are errors [`PH-012`], as is a proton component that is not an engine
+  species [`PH-011`].
+  Without `proton component` respiration CO2 entering as `HCO3-` adds alkalinity [`PH-030`]. Observe the derived field with
+  `subsurface_ecosim_mole_fraction_source.<index of H+>`; it equals `- sum z S` exactly.
 
 ## PK tree
 
@@ -87,6 +98,10 @@ the current tag, so each needs an alias evaluator `name@reactive_transport_curre
 | `Record "mole_fraction@" requested by "subsurface transport" but is owned by "reactive transport"` | the EcoSIM PK source line `GetPtrW(mole_fraction_key_, ..., "subsurface transport")` |
 | `... cannot be created in State` for `subsurface_ecosim_mole_fraction_source.k` | an evaluator declared for it |
 | species beyond slot 17 become 1e+200...1e+290 (or chemistry reports absurd "initial total" for them) | fewer source fields than transported species |
+| `PH_vr(0:NL)` printed by EcoSIM is 0 | build without the pH channel (EcoSIM `PH_vr` is 0 unless something sets it), or `microbe model` false |
+| `PH_vr` is 7.00 everywhere although chemistry runs | the PK found no `pH` field: `pH` missing from `auxiliary data` (`PH-002`) |
+| `EcoSIM: proton component "X" is not one of the transported components` at start | the name is not an engine primary species |
+| `EcoSIM: "component names" is no longer a parameter` | the removed `component names` or `component charges [-]` is still in the EcoSIM PK list |
 | total H+ is exactly 0 after the first step | `Transport_ATS::InvertTccNew_` zeroes negative totals; total H+ is negative in carbonate water (feasibility note C13) |
 | `Maximum number of reaction time step cuts`, "initial total" of 1e220 | bad values handed to chemistry by transport (see the rows above) |
 | species in a source or condition not found | a name that is not the engine's (e.g. `CO2` for `HCO3-`) |
