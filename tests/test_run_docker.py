@@ -123,6 +123,29 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 9, result.stderr)
         self.assertEqual(self.record()['state_at_recording']['exit_code'], 9)
 
+    def create_call(self):
+        return next(call for call in self.calls() if call[0] == 'create')
+
+    def test_geochemistry_build_uses_its_own_volume_and_switch(self):
+        result = self.launch('--build-ats-ecosim', '--geochemistry')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        create = self.create_call()
+        self.assertIn('type=volume,source=ats-helper-build-geochem-arm64,target=/ats-build', create)
+        self.assertIn('ATS_GEOCHEMISTRY=1', create)
+
+    def test_default_build_is_unchanged(self):
+        result = self.launch('--build-ats-ecosim')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        create = self.create_call()
+        self.assertIn('type=volume,source=ats-helper-build-arm64,target=/ats-build', create)
+        self.assertFalse(any('ATS_GEOCHEMISTRY' in a for a in create))
+
+    def test_geochemistry_is_refused_with_reproduce_and_fetch(self):
+        for options in (('--reproduce', 'example-case', '--geochemistry'), ('--fetch-sources', '--geochemistry')):
+            result = self.launch(*options)
+            self.assertEqual(result.returncode, 2, options)
+            self.assertIn('--geochemistry', result.stderr)
+
     def test_detached_shell_is_retained_and_recorded_running(self):
         result = self.launch(MOCK_DETACH='1')
         self.assertEqual(result.returncode, 0, result.stderr)

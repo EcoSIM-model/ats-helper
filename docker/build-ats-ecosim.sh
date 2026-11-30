@@ -22,13 +22,32 @@ if [[ ! -f "$ATS_SRC_DIR/src/pks/ecosim/EcoSIM_ATS_interface.cc" ]]; then
     exit 2
 fi
 
+# Geochemistry (PETSc, PFLOTRAN, CrunchTope, Alquimia) is opt-in: ATS_GEOCHEMISTRY=1 (run_docker.sh --geochemistry,
+# which also selects a separate build volume). The two configurations cannot share a build tree.
+if [[ "${ATS_GEOCHEMISTRY:-0}" == 1 ]]; then
+    geochemistry_mode=geochemistry
+    geochemistry_options=(--enable-geochemistry)
+else
+    geochemistry_mode=none
+    geochemistry_options=(--disable-petsc --disable-geochemistry)
+fi
 mkdir -p "$ATS_BASE/logs" "$ATS_BASE/source-mirrors"
+if [[ -f "$ATS_BASE/logs/build-geochemistry.txt" && "$(cat "$ATS_BASE/logs/build-geochemistry.txt")" != "$geochemistry_mode" ]]; then
+    echo "This build volume was configured with geochemistry=$(cat "$ATS_BASE/logs/build-geochemistry.txt"); use a separate volume (run_docker.sh --geochemistry)." >&2
+    exit 2
+fi
+if [[ ! -f "$ATS_BASE/logs/build-geochemistry.txt" && -x "$AMANZI_DIR/bin/ats" && "$geochemistry_mode" == geochemistry ]]; then
+    echo 'This build volume already holds a build without geochemistry; use a separate volume (run_docker.sh --geochemistry).' >&2
+    exit 2
+fi
+echo "$geochemistry_mode" > "$ATS_BASE/logs/build-geochemistry.txt"
 exec > >(tee -a "$ATS_BASE/logs/ats-ecosim-build.log") 2>&1
-echo "Starting ATS–EcoSIM build: $(date -u +%FT%TZ), jobs=$build_jobs"
+echo "Starting ATS–EcoSIM build: $(date -u +%FT%TZ), jobs=$build_jobs, geochemistry=$geochemistry_mode"
 
 # Docker bind mounts can have different ownership from the container's user.
 for repo in "$AMANZI_SRC_DIR" "$ATS_SRC_DIR" "$ECOSIM_SRC_DIR"; do
     git config --global --add safe.directory "$repo"
+    git config --global --add safe.directory "$repo/.git"
 done
 
 if [[ -n "$(git -C "$ECOSIM_SRC_DIR" status --porcelain --untracked-files=no)" ]]; then
@@ -119,9 +138,9 @@ bash "$AMANZI_SRC_DIR/bootstrap.sh" \
     --enable-shared --enable-clm \
     --disable-structured --enable-unstructured \
     --enable-mesh_mstk --disable-mesh_moab \
-    --enable-hypre --enable-silo --disable-petsc \
+    --enable-hypre --enable-silo \
     --disable-amanzi_physics --enable-ats_physics --enable-ecosim \
-    --disable-geochemistry --disable-build_user_guide --ats_dev \
+    "${geochemistry_options[@]}" --disable-build_user_guide --ats_dev \
     --amanzi-install-prefix="$AMANZI_DIR" \
     --amanzi-build-dir="$AMANZI_BUILD_DIR" \
     --tpl-install-prefix="$AMANZI_TPLS_DIR" \
@@ -141,4 +160,7 @@ fi
 "$AMANZI_DIR/bin/ats" --print_version
 "$AMANZI_DIR/bin/ats" --list_pks | tee "$ATS_BASE/logs/ats-pks.txt"
 grep -Fq 'EcoSIM for ATS' "$ATS_BASE/logs/ats-pks.txt"
+if [[ "$geochemistry_mode" == geochemistry ]]; then
+    grep -Fq 'chemistry alquimia' "$ATS_BASE/logs/ats-pks.txt"
+fi
 echo "ATS–EcoSIM installed: $AMANZI_DIR/bin/ats"

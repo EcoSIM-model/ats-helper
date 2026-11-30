@@ -20,6 +20,8 @@ Ask the agent in plain words; each request below runs the matching skill (in
 | [Prepare hourly forcing](.agents/skills/prepare-ats-ecosim-forcing/SKILL.md) | "Convert my DayMet data to hourly ATS–EcoSIM forcing and validate it" |
 | [Extend the interface](.agents/skills/extend-ats-ecosim-interface/SKILL.md) | "Pass a new variable between ATS and EcoSIM with matching C/Fortran layouts" |
 | [Diagnose coupling behavior](.agents/skills/diagnose-ats-ecosim-coupling/SKILL.md) | "Investigate surface-temperature oscillations, snowmelt, or a failed timestep" |
+| [Add Alquimia geochemistry](.agents/skills/add-alquimia-geochemistry/SKILL.md) | "Add PFLOTRAN geochemistry through Alquimia to my microbe-model input and check it" |
+| [Design the geochemistry–microbe network](.agents/skills/design-geochemistry-microbe-network/SKILL.md) | "Which of these reactions should the engine compute and which EcoSIM, and what do they exchange?" |
 | Paired-model [tools](#tools) (no skill) | "Run the pft_tests pairs and build the comparison report" |
 
 Skills link to focused references and name the source revisions they were checked against; recheck them
@@ -75,6 +77,17 @@ Do not run `git submodule update` in Amanzi afterwards, it restores Amanzi's rec
 
 Results, inside the container: `ats` is `/ats-build/install/amanzi/bin/ats` (check
 `ats --list_pks | grep EcoSIM`); logs and source revisions are in `/ats-build/logs/`.
+
+### With geochemistry (Alquimia)
+
+```bash
+JOBS=8 ./run_docker.sh --build-ats-ecosim --geochemistry     # PETSc, PFLOTRAN, CrunchTope, Alquimia; own volume
+```
+
+The default build has none of them. `--geochemistry` uses the separate volume `ats-helper-build-geochem-<arch>` (a build
+tree cannot be switched between the two) and requires `chemistry alquimia` in `ats --list_pks` at the end. It builds
+the sources in `repos/` as they are; reactive transport needs the one-line EcoSIM PK change in
+[the feasibility note](docs/alquimia-ecosim-feasibility.md). Not available with `--reproduce`.
 
 ## Build ATS without EcoSIM
 
@@ -135,6 +148,16 @@ To add a case, create `cases/<name>/case.json` with its sources (a set name from
 hashes inline) and SHA-256 checksums (see the existing two), commit the whole folder, and use a new name for a changed baseline. Readers need the helper
 revision that contains the case; the pins do not follow later branch updates.
 
+## Geochemistry (Alquimia) cases
+
+[`cases/mancos_weathering_column`](cases/mancos_weathering_column/README.md) and
+[`cases/mancos_weathering_hillslope`](cases/mancos_weathering_hillslope/README.md) couple Alquimia (PFLOTRAN) to the
+EcoSIM microbe model and prescribed phenology for Mancos Shale weathering. They need a geochemistry build
+(`./run_docker.sh --build-ats-ecosim --geochemistry`) and have run 30 days (column) and 2 days (hillslope) there; the
+chemistry is a placeholder, not a calibrated model. Each case has a `*_no_chemistry.xml` twin that runs the EcoSIM side
+on a build without Alquimia. What the coupling does not represent and what to decide:
+[`docs/alquimia-ecosim-feasibility.md`](docs/alquimia-ecosim-feasibility.md).
+
 ## Tools
 
 | Tool | What it does |
@@ -146,6 +169,7 @@ revision that contains the case; the pins do not follow later branch updates.
 | [`docker/fetch_sources.py`](docker/fetch_sources.py) | puts the pinned sources of [`sources.json`](sources.json) in `repos/` (or `--dest`); never changes existing checkouts |
 | [`docker/lock_pairs_case.py`](docker/lock_pairs_case.py) | writes `<case folder>/case.json` from a finished run of a case folder; refuses unless every run passed |
 | [`tools/ats_pairs.py`](tools/ats_pairs.py) | the paired-model tool below |
+| [`tools/ats_alquimia_check.py`](tools/ats_alquimia_check.py) `INPUT.xml` | static checks of an ATS-EcoSIM input with Alquimia: species list against the engine and EcoSIM's tracer slots, database closure, conditions, mineral and exchange fields, microbes counted twice (`--ats-src` also checks the EcoSIM PK source) |
 
 `tools/ats_pairs.py` turns a case folder into matched pairs and compares them. A case folder, for example
 [`cases/pft_tests`](cases/pft_tests) (bare ground plus PFT columns over LAI), holds ATS-EcoSIM inputs
