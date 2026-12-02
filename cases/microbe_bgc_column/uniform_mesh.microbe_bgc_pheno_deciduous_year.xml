@@ -102,7 +102,7 @@
   <ParameterList name="cycle driver" type="ParameterList">
     <Parameter name="start time" type="double" value="0" />
     <Parameter name="start time units" type="string" value="s" />
-    <Parameter name="end time" type="double" value="365" />
+    <Parameter name="end time" type="double" value="729" />
     <Parameter name="end time units" type="string" value="d" />
     <ParameterList name="PK tree" type="ParameterList">
       <ParameterList name="top level MPC" type="ParameterList">
@@ -198,8 +198,8 @@
       <!-- Guild counts for state persistence (must match EcoSIM micpar defaults) -->
       <Parameter name="number of heterotrophic guilds" type="int" value="7"/>
       <Parameter name="number of autotrophic guilds" type="int" value="6"/>
-      <Parameter name="starting day of year [0-364]" type="int" value="181"/>
-      <Parameter name="starting year" type="int" value="1995"/>
+      <Parameter name="starting day of year [0-364]" type="int" value="0"/>
+      <Parameter name="starting year" type="int" value="1980"/>
       <!-- Visualize microbe biomass in output files.
            Names must match ats_name in ATSStateRegistryMod.F90.
            These are kRolePrivate so they remain checkpointed (restart-safe)
@@ -828,7 +828,7 @@
             <Parameter name="component" type="string" value="cell"/>
             <ParameterList name="function" type="ParameterList">
               <ParameterList name="function-tabular" type="ParameterList">
-                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO.h5"/>
+                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO_hourly.h5"/>
                 <Parameter name="x header" type="string" value="time [s]"/>
                 <Parameter name="y header" type="string" value="precipitation snow [m SWE s^-1]"/>
               </ParameterList>
@@ -878,7 +878,7 @@
             <Parameter name="component" type="string" value="cell"/>
             <ParameterList name="function" type="ParameterList">
               <ParameterList name="function-tabular" type="ParameterList">
-                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO.h5"/>
+                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO_hourly.h5"/>
                 <Parameter name="x header" type="string" value="time [s]"/>
                 <Parameter name="y header" type="string" value="incoming shortwave radiation [W m^-2]"/>
               </ParameterList>
@@ -905,7 +905,7 @@
             <Parameter name="component" type="string" value="cell"/>
             <ParameterList name="function" type="ParameterList">
               <ParameterList name="function-tabular" type="ParameterList">
-                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO.h5"/>
+                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO_hourly.h5"/>
                 <Parameter name="x header" type="string" value="time [s]"/>
                 <Parameter name="y header" type="string" value="air temperature [K]"/>
               </ParameterList>
@@ -935,7 +935,7 @@
             <Parameter name="component" type="string" value="cell"/>
             <ParameterList name="function" type="ParameterList">
               <ParameterList name="function-tabular" type="ParameterList">
-                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO.h5"/>
+                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO_hourly.h5"/>
                 <Parameter name="x header" type="string" value="time [s]"/>
                 <Parameter name="y header" type="string" value="wind speed [m s^-1]"/>
               </ParameterList>
@@ -951,7 +951,7 @@
             <Parameter name="component" type="string" value="cell"/>
             <ParameterList name="function" type="ParameterList">
               <ParameterList name="function-tabular" type="ParameterList">
-                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO.h5"/>
+                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO_hourly.h5"/>
                 <Parameter name="x header" type="string" value="time [s]"/>
                 <Parameter name="y header" type="string" value="vapor pressure air [Pa]"/>
               </ParameterList>
@@ -1167,7 +1167,7 @@
             <Parameter name="component" type="string" value="cell"/>
             <ParameterList name="function" type="ParameterList">
               <ParameterList name="function-tabular" type="ParameterList">
-                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO.h5"/>
+                <Parameter name="file" type="string" value="../data/daymet_TaylorRiverCO_hourly.h5"/>
                 <Parameter name="x header" type="string" value="time [s]"/>
                 <Parameter name="y header" type="string" value="precipitation rain [m s^-1]"/>
               </ParameterList>

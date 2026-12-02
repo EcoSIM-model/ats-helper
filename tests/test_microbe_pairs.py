@@ -18,7 +18,7 @@ BOX_XML = BOX / "single_cell.boxsbgc_equiv.xml"
 COLUMN_XML = COLUMN / "uniform_mesh.microbe_bgc_pheno_deciduous_year.xml"
 HAVE_PKGS = all(importlib.util.find_spec(x) for x in ("numpy", "h5py", "netCDF4"))
 ECOSIM = ROOT / "repos" / "ecosim"
-HAVE_CASES = BOX_XML.is_file() and COLUMN_XML.is_file() and (COLUMN / "data" / "daymet_TaylorRiverCO.h5").is_file()
+HAVE_CASES = BOX_XML.is_file() and COLUMN_XML.is_file() and (COLUMN / "data" / "daymet_TaylorRiverCO_hourly.h5").is_file()
 
 if HAVE_PKGS:
     import numpy as np
@@ -29,7 +29,7 @@ if HAVE_PKGS:
 class ReadInputTests(unittest.TestCase):
     def test_the_box_is_a_two_cell_saturated_incubation_with_constant_forcing(self):
         p = microbe.read_input(BOX_XML, BOX)
-        self.assertEqual((p["ncells"], p["depth"], p["ndays"]), (2, 1.0, 30.0))
+        self.assertEqual((p["ncells"], p["depth"], p["ndays"]), (2, 1.0, 729.0))
         self.assertEqual(len(p["components"]), 13)
         self.assertEqual(p["n_components"], 13)
         self.assertIsNone(p["head"])                         # a constant pressure: atmospheric means saturated
@@ -40,9 +40,9 @@ class ReadInputTests(unittest.TestCase):
         self.assertTrue(all(f[0] == "constant" for f in p["forcing"].values()))
         self.assertAlmostEqual(p["initial_mole_fractions"]["NO3"], 5e-5 / 55.5, delta=1e-9)   # the input's 5e-5 mol/L as a mole fraction
 
-    def test_the_column_has_a_hundred_layers_a_daily_table_and_computed_longwave(self):
+    def test_the_column_has_a_hundred_layers_an_hourly_table_and_computed_longwave(self):
         p = microbe.read_input(COLUMN_XML, COLUMN)
-        self.assertEqual((p["ncells"], p["depth"], p["ndays"]), (100, 10.0, 365.0))
+        self.assertEqual((p["ncells"], p["depth"], p["ndays"]), (100, 10.0, 729.0))
         self.assertEqual(len(p["components"]), 17)
         self.assertEqual(p["head"], -2.0)
         self.assertTrue(p["prescribed"])
@@ -62,8 +62,8 @@ class ReadInputTests(unittest.TestCase):
             microbe.read_input(pft, pft.parent)
 
     def test_a_data_file_missing_next_to_the_input_is_looked_up_in_the_case_data_folder(self):
-        found = microbe.resolve_data(COLUMN, "../data/daymet_TaylorRiverCO.h5")
-        self.assertEqual(found, (COLUMN / "data" / "daymet_TaylorRiverCO.h5").resolve())
+        found = microbe.resolve_data(COLUMN, "../data/daymet_TaylorRiverCO_hourly.h5")
+        self.assertEqual(found, (COLUMN / "data" / "daymet_TaylorRiverCO_hourly.h5").resolve())
         with self.assertRaisesRegex(case_mod.CaseError, "not found"):
             microbe.resolve_data(COLUMN, "../data/nothing.h5")
 
@@ -122,7 +122,7 @@ class StandaloneRuleTests(unittest.TestCase):
         self.assertAlmostEqual(float(col["dz"][0]), 0.1)           # 0.05 m (a 1.9 m bottom layer) made the ATS run lose its timestep
         self.assertIsNone(col["veg"])                              # the fork's standalone has no prescribed phenology input
         self.assertTrue(col["p"]["phenology_dropped"])
-        self.assertEqual(col["years"], [1995, 1996])
+        self.assertEqual(col["years"], [1980, 1981])           # 729 days from 1 January 1980
 
     def test_organic_matter_follows_the_coupled_start_up(self):
         corgc, corgn, corgp = microbe.layer_values({"ncells": 3}, {})
@@ -135,18 +135,30 @@ class StandaloneRuleTests(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_PKGS and HAVE_CASES, "needs numpy, h5py, netCDF4 and the microbe case folders")
 class ForcingTests(unittest.TestCase):
-    def test_the_daily_table_is_interpolated_linearly_at_the_start_of_every_hour(self):
+    def test_the_hourly_table_is_read_at_the_start_of_every_hour(self):
         p = microbe.read_input(COLUMN_XML, COLUMN)
         f, longwave = microbe.hourly_forcing(p, 3)
         self.assertEqual(len(f["air_temperature"]), 72)
         import h5py
         with h5py.File(p["forcing"]["air_temperature"][1], "r") as h:
-            y = h["air temperature [K]"][:3]
-        self.assertAlmostEqual(f["air_temperature"][0], y[0])
-        self.assertAlmostEqual(f["air_temperature"][24], y[1])
-        self.assertAlmostEqual(f["air_temperature"][12], 0.5 * (y[0] + y[1]))
+            t, y = h["time [s]"][:72], h["air temperature [K]"][:72]
+        self.assertEqual(float(t[1] - t[0]), 3600.0)              # an hourly file: the record of hour k is ATS's value at k * 3600 s
+        np.testing.assert_allclose(f["air_temperature"], y)
         self.assertEqual(len(longwave), 72)                        # computed from air temperature and vapor pressure, as ATS does
         self.assertGreater(longwave.min(), 100.0)
+
+    def test_a_daily_table_is_still_interpolated_linearly(self):
+        daily = COLUMN / "data" / "daymet_TaylorRiverCO.h5"
+        if not daily.is_file():
+            self.skipTest("needs the daily forcing file")
+        import h5py
+        with h5py.File(daily, "r") as h:
+            y = h["air temperature [K]"][:3]
+        table = ("table", str(daily), "time [s]", "air temperature [K]")
+        v = microbe.interpolate(table, 3600.0 * np.arange(48))
+        self.assertAlmostEqual(v[0], y[0])
+        self.assertAlmostEqual(v[24], y[1])
+        self.assertAlmostEqual(v[12], 0.5 * (y[0] + y[1]))
 
     def test_the_box_has_no_surface_energy_exchange_so_the_standalone_gets_near_neutral_forcing(self):
         p = microbe.read_input(BOX_XML, BOX)
@@ -168,7 +180,7 @@ class WritePairTests(unittest.TestCase):
             microbe.generate_pairs(c, {"build": "fork"}, ECOSIM)
             pair = c.pair_dir("single_cell.boxsbgc_equiv")
             meta = json.loads((pair / "pair.json").read_text())
-            self.assertEqual((meta["kind"], meta["layers"], meta["ndays"], meta["thermal_neutral"]), ("microbe", 2, 30.0, True))
+            self.assertEqual((meta["kind"], meta["layers"], meta["ndays"], meta["thermal_neutral"]), ("microbe", 2, 729.0, True))
             self.assertEqual(c.meta("single_cell.boxsbgc_equiv")["kind"], "microbe")
             self.assertTrue(all((pair / f).is_file() for f in ("ats_match.xml", "grid.nc", "clim.nc", "standalone.namelist")))
             g = netCDF4.Dataset(pair / "grid.nc")
@@ -186,7 +198,7 @@ class WritePairTests(unittest.TestCase):
             self.assertIn("../ecosim_pftpar_20261021.nc", ats)
             # jobs: the standalone must show every hour of the run, not stop_n * 24 (stop_n counts from 1 January)
             job = jobs.build_jobs(c, "standalone")[0]
-            self.assertEqual(job.expected_hours, 720)
+            self.assertEqual(job.expected_hours, 17496)
 
     def test_a_merged_build_migrates_the_ats_input_and_names_the_history_fields_it_has(self):
         import netCDF4
@@ -225,8 +237,10 @@ class WritePairTests(unittest.TestCase):
             <Parameter name="header" type="string" value="{h}"/></ParameterList>''' for n, h in (
             ("starting year", "start year"), ("starting day of year [0-364]", "start day of year [0-364]"),
             ("latitude [degrees]", "latitude [deg]")))
-        text = text.replace('<Parameter name="starting day of year [0-364]" type="int" value="181"/>', "")
-        text = text.replace('<Parameter name="starting year" type="int" value="1995"/>', lists)
+        day, year = '<Parameter name="starting day of year [0-364]" type="int" value="0"/>', '<Parameter name="starting year" type="int" value="1980"/>'
+        self.assertIn(day, text)                           # the replacement below must find what it replaces
+        self.assertIn(year, text)
+        text = text.replace(day, "").replace(year, lists)
         with tempfile.TemporaryDirectory() as d:
             case_dir = Path(d) / "c"
             shutil.copytree(COLUMN, case_dir, ignore=shutil.ignore_patterns("pairs"))
