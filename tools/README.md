@@ -209,3 +209,72 @@ The report is one `report.html` (figures embedded, the layout of the pair report
 `docs/reports/<name>/` (`--name`, default the run folder's name; `--out DIR` chooses another folder), where the pair reports go too.
 Tests (no model is run): `python3 -m unittest tests.test_geochem_report`.
 
+## Microbe report (ATS-EcoSIM only)
+
+`tools/ats_microbe_report.py` writes an HTML report of one ATS-EcoSIM run with the microbial model, without a standalone EcoSIM to
+compare with: what the microbes did, what they exchanged with the water, and how the dissolved species moved. It reads outputs only
+and runs no model; `RUN` is the folder that holds `ats_vis_data.h5` (or one up to three levels above it) of a single-column run, for
+example `cases/microbe_bgc_column/pairs/<test>`, or of a row of columns, a hillslope (see below): the tool tells them apart from the mesh.
+
+    python tools/ats_microbe_report.py RUN                    # docs/reports/<test>_ats/report.html and metrics.json
+    python tools/ats_microbe_report.py RUN --name my_run --zmax 2 --out DIR
+
+It needs, next to the output, the biomass fields (`visualize ecosim state` = `{heter_biomass, autor_biomass}` in the EcoSIM PK), the
+EcoSIM source fields and `bgc_sources.dat` (the hourly integral of the sources; without it the totals are estimates from the daily
+snapshots and the report says so). The order of the transported species and their source fields is read from the ATS input
+(`ats_match.xml` next to a pair's `ats/` folder, or an `*.xml` in the run folder), else EcoSIM's tracer order.
+
+| section | what it shows |
+| --- | --- |
+| Summary, the run | microbial carbon, CO2-C, CH4-C and O2 totals; the column, period, forcing, species and how gases are transported (read from the input) |
+| Environment | temperature and liquid water content against depth and time |
+| Microbial biomass | heterotroph and autotroph C, N and P against time; each functional group (**named**: aerobic bacteria, facultative denitrifiers, aerobic fungi, fermenters, acetoclastic methanogens, aerobic N2-fixers, anaerobic N2-fixers, mixotrophic cyanobacteria; AOB, NOB, aerobic methanotrophs, ANME-2d, hydrogenotrophic methanogens, NC10) with a table of start, peak and last values; C:N and C:P; pools and substrate complexes; depth-time maps |
+| CO2, O2 and CH4 | one figure per gas (net source per day, cumulative, and per layer against depth and time; production blue above zero, consumption red below), each with what produces and consumes it in EcoSIM, what decides its sign and what this run shows; a table of totals in EcoSIM mass, moles of the molecule and ATS moles |
+| Other species | an overview table (days positive / negative, net totals, layers of opposite sign) and then **one figure per species** (net source per day with production, blue, above and consumption, red, below zero, cumulative, and per layer against depth and time), each with what produces it, what consumes it, what decides its sign (EcoSIM's source) and what this run shows: sign windows, the layers of each sign, hourly sign alternation and the biomass or concentration changes that go with them |
+| Transport | Darcy velocity, dissolved gas and solute concentrations (maps, profiles) and the budget of every species: change in the column against the cumulative EcoSIM source, the difference being the exchange with the outside (with an upper bound for the bottom boundary) |
+| Checks and method | source fields against the hourly record, non-negative biomass, EcoSIM ran every hour (read from the log), how well daily snapshots sample the source, definitions, and the molar weights of the coupling |
+
+Things to know when reading it:
+
+* EcoSIM hands ATS masses (g C for CO2 and CH4, g N for N2O and the nitrogen solutes, g P for the phosphates) and the coupling
+  (`ATSTracerMapMod.F90`) divides them by a molar weight per species: 44.01 for CO2, 16.04 for CH4, 18.04 for NH4, ... So an ATS mole
+  of CO2 stands for 44.01 g of carbon, not 12.011. The report gives masses in EcoSIM's own unit (mole x the coupling weight) and
+  never converts with the element's molar mass; the last section lists the weights and how many real moles one ATS mole is.
+* The "what produces / what consumes / what decides the sign" text is written from EcoSIM's microbial model (`tools/microbe_report/mechanisms.py`, with the source files named there) for the merged build with eight heterotrophic guilds; check it against the EcoSIM version you run. The "In this run" text is computed from the output.
+* The source term is EcoSIM's net rate per layer and step; the per-process rates (respiration, methanogenesis, methane oxidation) are
+  not handed to ATS, so gross production and consumption cannot be separated.
+* The daily snapshots miss a lot of the integrated source where it changes within a day (28 to 40 % of the CO2 and CH4 totals of the
+  one-year column), so totals and daily series use `bgc_sources.dat`; the snapshots only show where in the column.
+* The budget "exchange" is the change of the column's content minus the cumulative source. For a species whose sink exceeds its stock
+  it is mass the transport solver adds back (`Transport_ATS::InvertTccNew_` sets a cell's concentration to zero when its conserved
+  quantity is not positive); the report says which species this applies to and shows the cells at exactly zero.
+
+### Hillslope version
+
+For a mesh of several columns in a row (`cases/microbe_bgc_hillslope`: 100 columns of 10 m on a 5 % slope) the same command writes the
+hillslope report (`tools/microbe_report/hill*.py`). Position along the slope is the new axis: maps are drawn in distance along the slope against
+depth (a square-root depth axis, because the top layers are centimetres thick), position-time plots show a column quantity against time, and the
+slope is cut in 200 m segments and in the three weathering zones of the input.
+
+| section | what it shows |
+| --- | --- |
+| Summary, the run | microbial carbon, net CO2-C, net N2 + N2O, outlet over top segment, share of the soil zone; the mesh in elevation with the zones and segments |
+| Environment | saturation and temperature of the top metre against time and position; saturation maps on four days |
+| Microbial biomass | the column report's totals, functional groups, tables and structure for the slope mean (g per m2 of ground); heterotroph and autotroph carbon of each column against time; maps; each group against position on three days |
+| Respiration | net CO2 (EcoSIM's CO2 source, net of autotrophic uptake): exact series by segment and by zone, column totals against time and position, maps on four days, the run's total in each cell and by column, CO2 per g of heterotroph carbon, the mechanism text |
+| Denitrification | net N2 + N2O (g N): the same figures for N2, N2O, NO3 and NO2, a map of the controls (saturation, temperature, O2, NO3, DOC) next to the source on the peak day, the facultative denitrifiers' carbon, the mechanism text |
+| Transport | horizontal and vertical Darcy velocity, concentration maps of the gases and solutes, the budget of every species on the slope and **by segment** (difference = net transport in or out of the segment, plus the solver's floor) |
+| Checks and method | zones and segments add up to the whole slope, source fields against the hourly record, non-negative biomass, EcoSIM ran every hour (read from the log), how the daily snapshots sample the source, definitions, the molar weights |
+
+What to know:
+
+* EcoSIM does not output its process rates. **Respiration** is the net CO2 source (microbial release less autotrophic fixation) and
+  **denitrification** the net N2 + N2O source (less N2 fixation; N2O also comes from nitrification); NO3 and NO2 show the reduction steps. The
+  report says so wherever it uses them.
+* The cell maps are drawn from the daily snapshots (instantaneous values at midnight). The **totals and the series by region** come from two hourly
+  records of the run, `bgc_sources.dat` (whole slope) and `bgc_sources_by_region.dat` (CO2, O2, N2, N2O, NO3, NO2 by zone and by 200 m segment; the input
+  of `cases/microbe_bgc_hillslope` writes it). Without the regional record those figures and the budget by segment are left out. The report states the
+  ratio of the snapshots' total to the hourly total (the cumulative maps are scaled by it for CO2).
+* A run without a spin-up starts from the template's near-flat water table, so the upper slope is dry at first; the report says so on its first page.
+
+Tests (synthetic output, no model is run): `python3 -m unittest tests.test_microbe_report tests.test_microbe_hill_report`.

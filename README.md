@@ -155,7 +155,8 @@ revision that contains the case; the pins do not follow later branch updates.
 EcoSIM microbe model and prescribed phenology for Mancos Shale weathering. They need a geochemistry build
 (`./run_docker.sh --build-ats-ecosim --geochemistry`) and have run 30 days (column) and 2 days (hillslope) there; the
 chemistry is a placeholder, not a calibrated model. Each case has a `*_no_chemistry.xml` twin that runs the EcoSIM side
-on a build without Alquimia. What the coupling does not represent and what to decide:
+on a build without Alquimia. [`cases/microbe_bgc_hillslope`](cases/microbe_bgc_hillslope/README.md) is the same hillslope with the EcoSIM
+biogeochemistry only (17 species, no geochemistry at all); `tools/ats_microbe_report.py` reports it. What the coupling does not represent and what to decide:
 [`docs/alquimia-ecosim-feasibility.md`](docs/alquimia-ecosim-feasibility.md).
 
 ## Tools
@@ -171,6 +172,7 @@ on a build without Alquimia. What the coupling does not represent and what to de
 | [`tools/ats_pairs.py`](tools/ats_pairs.py) | the paired-model tool below |
 | [`tools/ats_alquimia_check.py`](tools/ats_alquimia_check.py) `INPUT.xml` | static checks of an ATS-EcoSIM input with Alquimia: species list against the engine and EcoSIM's tracer slots, database closure, conditions, mineral and exchange fields, microbes counted twice (`--ats-src` also checks the EcoSIM PK source) |
 | [`tools/ats_geochem_report.py`](tools/ats_geochem_report.py) `RUN` | HTML report of a run with reactive-transport chemistry, from its outputs only: pH, aqueous chemistry, minerals, EcoSIM microbes and run checks; `--nochem RUN` and `--compare LABEL=RUN` add comparisons with a run without chemistry or a control; any site, column or slope (see [tools/README.md](tools/README.md#geochemistry-report)) |
+| [`tools/ats_microbe_report.py`](tools/ats_microbe_report.py) `RUN` | HTML report of one ATS-EcoSIM run with the microbial model (ATS only, no standalone): C, N and P of the heterotrophic and autotrophic functional groups against time, production and consumption of CO2, O2 and CH4 and of every other transported species, and the transport of the dissolved species; for a hillslope (a row of columns) also respiration and denitrification in space and the budget by slope segment; from the outputs only (see [tools/README.md](tools/README.md#microbe-report-ats-ecosim-only)) |
 
 `tools/ats_pairs.py` turns a case folder into matched pairs and compares them. A case folder, for example
 [`cases/pft_tests`](cases/pft_tests) (bare ground plus PFT columns over LAI), holds ATS-EcoSIM inputs
