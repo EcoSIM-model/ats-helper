@@ -1,0 +1,147 @@
+#=========================== chemistry ========================================
+# Bedrock weathering of Mancos Shale: aqueous speciation, carbonate / sulfate / pyrite minerals, ion exchange.
+# The first 17 primary species ARE EcoSIM's tracer slots (ATSTracerMapMod order); do not reorder them.
+CHEMISTRY
+  # a species whose total drops to the 1e-40 floor in one transport step (EcoSIM sink larger than the pool) needs about
+  # ln(previous free ion/1e-40) Newton iterations at one e-fold each; the default of 20 is not enough and time-step cuts do not help
+  MAXIMUM_REACTION_ITERATIONS 120
+  # slots 0-16 (EcoSIM): CO2=HCO3-, CH4=CH4(aq), O2=O2(aq), N2=N2(aq), N2O=N2O(aq), H2=H2(aq), Ar=Ar(aq), NH3=NH3(aq), NH4=NH4+, NO3=NO3-, NO2=NO2-, H1PO4=HPO4--, H2PO4=H2PO4-, DOC=DOM1, DON=DON, DOP=DOP, acetate=Acetate-
+  PRIMARY_SPECIES
+    HCO3-
+    CH4(aq)
+    O2(aq)
+    N2(aq)
+    N2O(aq)
+    H2(aq)
+    Ar(aq)
+    NH3(aq)
+    NH4+
+    NO3-
+    NO2-
+    HPO4--
+    H2PO4-
+    DOM1
+    DON
+    DOP
+    Acetate-
+    H+
+    Ca++
+    Mg++
+    Na+
+    K+
+    SO4--
+    Fe+++
+    Cl-
+  /
+  DECOUPLED_EQUILIBRIUM_REACTIONS
+    CH4(aq)
+    O2(aq)
+    N2(aq)
+    N2O(aq)
+    H2(aq)
+    NH4+
+    NO3-
+    NO2-
+    H2PO4-
+    DOM1
+    DON
+    DOP
+    Acetate-
+    Fe+++
+  /
+  SECONDARY_SPECIES
+    OH-
+    CO3--
+    CO2(aq)
+    CaHCO3+
+    CaCO3(aq)
+    CaSO4(aq)
+    MgHCO3+
+    MgCO3(aq)
+    MgSO4(aq)
+    NaHCO3(aq)
+    NaSO4-
+    KSO4-
+    HSO4-
+    FeOH++
+    Fe(OH)2+
+    Fe(OH)3(aq)
+    Fe(OH)4-
+  /
+  PASSIVE_GAS_SPECIES
+    CO2(g)
+    O2(g)
+  /
+  DATABASE ./mancos-pflotran.dat
+  LOG_FORMULATION
+  ACTIVITY_COEFFICIENTS TIMESTEP
+  OUTPUT
+    All
+    TOTAL
+    FREE_ION
+  /
+  MAX_RESIDUAL_TOLERANCE 1.d-12
+END
+
+#=========================== constraints ======================================
+# One geochemical condition per weathering zone and one for rain; the ATS input refers to them by name.
+# Concentrations in mol/L; H+ is fixed by pH (P); HCO3- is in equilibrium with calcite (M) where calcite is present.
+CONSTRAINT surface_initial
+  CONCENTRATIONS
+    HCO3-      2.0d-3     T
+    CH4(aq)    1.00d-07   T
+    O2(aq)     2.50d-04   T
+    N2(aq)     5.00d-04   T
+    N2O(aq)    1.00d-08   T
+    H2(aq)     1.00d-09   T
+    Ar(aq)     1.50d-05   T
+    NH3(aq)    1.00d-09   T
+    NH4+       1.00d-05   T
+    NO3-       5.00d-05   T
+    NO2-       1.00d-07   T
+    HPO4--     1.00d-06   T
+    H2PO4-     1.00d-05   T
+    DOM1       1.00d-04   T
+    DON        1.00d-06   T
+    DOP        5.00d-08   T
+    Acetate-   1.00d-06   T
+    H+         7.8        P
+    Ca++       1.00d-04   T
+    Mg++       5.00d-05   T
+    Na+        1.00d-04   T
+    K+         2.00d-05   T
+    SO4--      1.00d-04   T
+    Fe+++      1.00d-12   T
+    Cl-        1.00d-04   T
+  /
+END
+
+CONSTRAINT rain
+  CONCENTRATIONS
+    HCO3-      4.15d-4    G  CO2(g)
+    CH4(aq)    1.00d-12   T
+    O2(aq)     0.21       G  O2(g)
+    N2(aq)     5.00d-04   T
+    N2O(aq)    1.00d-12   T
+    H2(aq)     1.00d-12   T
+    Ar(aq)     1.50d-05   T
+    NH3(aq)    1.00d-12   T
+    NH4+       2.00d-05   T
+    NO3-       2.00d-05   T
+    NO2-       1.00d-09   T
+    HPO4--     1.00d-08   T
+    H2PO4-     1.00d-08   T
+    DOM1       1.00d-05   T
+    DON        1.00d-07   T
+    DOP        1.00d-09   T
+    Acetate-   1.00d-08   T
+    H+         5.6        P
+    Ca++       1.00d-06   T
+    Mg++       5.00d-07   T
+    Na+        3.00d-06   T
+    K+         1.00d-06   T
+    SO4--      2.00d-06   T
+    Fe+++      1.00d-12   T
+    Cl-        5.00d-06   T
+  /
+END

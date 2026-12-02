@@ -1,0 +1,16 @@
+<p><b>The runs.</b> Geochemistry build with the main branch merged into the EcoSIM branch (ATS <code>7a9a55e7</code>, EcoSIM <code>747977d6</code>,
+PFLOTRAN 5.0.0, Alquimia 1.2.0), serial, hourly EcoSIM step, 729 days from day 0 of 1980 with the hourly Taylor River forcing shared with
+<code>pft_tests</code>, 100 columns by 18 layers. <i>without chemistry</i> is <code>mancos_hillslope_no_chemistry.xml</code>: the same input with the engine replaced by
+transport of the same 25 species. Both runs complete the 729 days (11,530 s and 10,350 s wall clock) with no reaction cut and no non-finite field; the flow is identical in the two runs.</p>
+
+<p><b>The starting waters differ, so this is not an initial-condition-matched comparison.</b> The run without chemistry starts uniform at the typed values;
+the run with chemistry starts from each zone's water solved at mineral equilibrium. Differences in O2, DIC, Ca, Mg, Na, K, SO4, Cl and H+ are not a chemistry effect alone.</p>
+
+<p><b>The earlier version of this run stopped at day 112 (365-day report), and why it now completes.</b> PFLOTRAN's reaction step has 20 Newton iterations by default; a species whose
+total drops to the 1e-40 floor in one transport step (an EcoSIM sink larger than the pool in the cell) needs about ln(previous free ion/1e-40) iterations, one e-fold each, so the step fails
+and cutting the time step does not help. The column failure at day 97 was traced to this (see the column notes). Here the same input change,
+<code>MAXIMUM_REACTION_ITERATIONS 120</code> in the CHEMISTRY block of both engine inputs, lets the run pass day 112 and finish. The earlier hillslope abort was not
+re-diagnosed from its log, so it is likely, not proven, to be the same mechanism.</p>
+
+<p><b>Other limits.</b> Total H+ is negative at the start in 1000 cells (with chemistry) and transport resets it to 0 (the negative-total handling in ATS is not changed here); it is zero in all cells at the end.
+Oxygen is exhausted and nothing resupplies it (no gas phase), so CH4 production dominates. The rates, mineral abundances and pore waters are placeholders. One realization, serial.</p>
