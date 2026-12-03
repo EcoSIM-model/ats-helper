@@ -61,9 +61,13 @@ MICROBE_OPTIONS = {
 # What differs between the builds the pairs can target, read from their source trees (--ecosim-src, --ats-src: they must
 # be the ones the executables were built from) or forced with --build fork|merged.
 FORK_BUILD = dict(name="fork", sp_phenol_input=False, xradh_factor=0.0036, acetate_field="acetate_vr",
-                  semi_implicit=False, n_heter=None, min_layers=0)
+                  semi_implicit=False, n_heter=None, min_layers=0, soil_props=False)
 MERGED_BUILD = dict(name="merged", sp_phenol_input=False, xradh_factor=1.0, acetate_field="Acetate_vr",
-                    semi_implicit=True, n_heter=8, min_layers=5)
+                    semi_implicit=True, n_heter=8, min_layers=5, soil_props=False)
+# The exchange capacities of a soil_props build are fixed in EcoSIM (ATSUtils/SharedDataMod.F90: soil_aec, soil_cec), not PK
+# parameters, so the standalone's grid gets the same values [meq 100g-1]; a negative CEC is estimated from the organic carbon
+# and the texture, as the standalone's reader does for a negative grid value.
+FIXED_AEC, FIXED_CEC = 2.5, -1.0
 
 
 def _text(path):
@@ -99,6 +103,8 @@ def detect_build(ecosim, ats_src=None, mode="auto"):
     ats = Path(ats_src or render.default_ats_src())
     if "semi-implicit surface heat exchange" in _text(ats / "src" / "pks" / "ecosim" / "EcoSIM_ATS_interface.cc"):
         b["semi_implicit"] = True
+    if "sand content" in _text(ats / "src" / "pks" / "ecosim" / "EcoSIM_ATS_interface.cc"):
+        b["soil_props"] = True                                                 # the PK takes the texture of the grid file
     if (f90 / "IOutils" / "Read4SatePhenolMod.F90").is_file() or b["semi_implicit"] or b["n_heter"]:
         b["name"] = "merged"
     return b
@@ -342,7 +348,7 @@ def plan(xml_path, case_root, cfg, ecosim):
     if p["ndays"] != int(p["ndays"]):
         raise CaseError(f"{Path(xml_path).name}: the run is {p['ndays']:g} days; the pair needs a whole number of days")
     build = {k: cfg[k] for k in ("name", "sp_phenol_input", "xradh_factor", "acetate_field", "semi_implicit", "n_heter",
-                                 "min_layers") if k in cfg}
+                                 "min_layers", "soil_props") if k in cfg}
     # The merged standalone stops on its energy conservation check when it starts mid-year (verified: the same box
     # passes from 1 January), and the forcing of the inputs starts on 1 January: both models start on day 0 there.
     want = cfg.get("start_day", "auto")
@@ -394,7 +400,7 @@ def plan(xml_path, case_root, cfg, ecosim):
                 lat = float(h.attrs.get("DayMet latitude [deg]", lat))
             break
     return dict(p=p, s=s, dz=dz, veg=veg, pft_file=pft_file, ghg=ghg, years=years, latitude=lat, test=Path(xml_path),
-                regraded=regraded, build=build)
+                regraded=regraded, build=build, cfg=cfg)
 
 
 def layer_values(p, cfg):
@@ -467,8 +473,9 @@ def write_grid(path, pl, cfg, template):
     d["CSAND"][...] = flat(cfg["texture"][0])
     d["CSILT"][...] = flat(cfg["texture"][1])
     d["PH"][...] = flat(cfg["ph"])
-    d["CEC"][...] = flat(cfg["cec"])
-    d["AEC"][...] = flat(cfg["aec"])
+    fixed = pl["build"].get("soil_props")                   # the coupled build fixes the exchange capacities itself
+    d["CEC"][...] = flat(FIXED_CEC if fixed else cfg["cec"])
+    d["AEC"][...] = flat(FIXED_AEC if fixed else cfg["aec"])
     # organic matter exactly as the coupled start-up sets it
     d["CORGC"][...] = layers(corgc)
     d["CORGN"][...] = layers(corgn)
@@ -696,6 +703,16 @@ def write_ats_variant(pl, pair_dir, pft_name, xml_dir, mesh_path=None):
             node.insert(len(list(node.findall("Parameter"))), ET.Element("Parameter", name=name, type=type_, value=value))
 
     b = pl.get("build", {})
+    if b.get("soil_props"):
+        # the standalone reads the texture from its grid file (write_grid) and takes the soil mass from its particle density;
+        # the coupled run takes them from PK parameters and from the ATS rock density, so give it the same values (the
+        # exchange capacities are fixed in EcoSIM; write_grid gives the standalone the same)
+        cfg = pl["cfg"]
+        for pname, val in (("sand content [g kg^-1]", cfg["texture"][0]), ("silt content [g kg^-1]", cfg["texture"][1])):
+            set_param(eco0, pname, "double", repr(float(val)))
+        rho = xmledit.constant_value(plist(root, "state", "evaluators", "density_rock"))
+        rho.set("value", repr(1000.0 * cfg["particle_density"]))
+        notes.append("texture of the grid file, rock density = EcoSIM's particle density")
     if b.get("semi_implicit"):
         # this ATS exchanges the surface heat semi-implicitly: the energy PK must take the linearized source
         try:
@@ -822,6 +839,14 @@ def write_readme(path, plans, cfg):
         calendar_text = (f"both models start on day {p0['start_doy']} of the year {p0['start_year']}; 365-day years (the input's "
                          f"`starting day of year` is {p0['input_start_doy']}: the merged standalone stops on its energy "
                          "check when it starts mid-year, and the input forcing starts on 1 January)")
+    soil_props = first["build"].get("soil_props")
+    old_soil = ("- **Soil mass per layer:** the coupled run takes the soil bulk density from the ATS rock density (`density rock`, 2170 kg m-3 in the box) times the solid fraction, the standalone from EcoSIM's particle density (2.66 Mg m-3), so the same concentration (g Mg-1) of organic matter is less mass per m2 in ATS (0.76 against 0.93 Mg m-3 at porosity 0.65). The coupling also defines the micropore volume of a layer as the porosity times its volume (`FracSoiAsMicP_vr = POROS_vr`, ATSEcoSIMAdvanceMod.F90), where the standalone uses the layer volume, which takes another factor of the porosity from the soil mass the biomass and organic matter are made from.")
+    soil_mass_text = "" if soil_props else old_soil
+    soil_matched = ("| soil properties | the PK is given the grid file's sand and silt contents (its exchange capacities, AEC 2.5 and CEC estimated from "
+                    "the texture and organic carbon, are fixed in EcoSIM and written to the grid), and the ATS rock density "
+                    "is set to EcoSIM's particle density, so the soil mass per layer (and with it the start-up organic matter and biomass) "
+                    "agrees; the PK takes the humus profile of the starting biomass over the whole column, as the grid's `NJ` does |\n"
+                    if soil_props else "")
     text = f"""# Matched pairs: ATS-EcoSIM and standalone EcoSIM, microbe cases
 
 Generated by `tools/ats_pairs.py pair`; do not edit by hand. Each pair is in `pairs/<test>/`.
@@ -842,7 +867,7 @@ Generated by `tools/ats_pairs.py pair`; do not edit by hand. Each pair is in `pa
 | initial water | the ATS initial state (hydrostatic head, or saturated for a constant pressure) |
 | organic matter | `20 exp(-0.3 L)` kg C Mg-1 of the coupled start-up (L = layer index from the surface; `CORGC` in the grid file, which the standalone converts to g Mg-1), N = C/12 and P = C/150 as masses (`CORGN`, `CORGP` in g Mg-1, not converted by the standalone); no particulate organic carbon (`CORGR` 0); litter seeded as 5 % woody, 10 % fine and 2 % manure of the layer's concentration times its soil mass per area (g m-2); no surface litter |
 | inorganic nutrients | NH4, NO3 and phosphate of the ATS initial mole fractions are written to the grid (`CNH4`, `CNO3`, `CPO4`) as soil concentrations, but see Not matched: the fork's standalone ignores them with the microbial model on |
-| calendar | {calendar_text} |
+{soil_matched}| calendar | {calendar_text} |
 | forcing | the value ATS sees at the start of every hour (a constant, or the daily table interpolated linearly) in the standalone hourly climate |
 | surface energy | where ATS couples no surface energy to EcoSIM (the box: `source term` false) the standalone gets near-neutral forcing: air saturated at the air temperature and EcoSIM's own sky-longwave estimate, so its energy balance changes the soil temperature little (the box soil stays within about 2 K of ATS's 298 K); otherwise the input's forcing |
 | atmosphere | O2, N2, CO2, CH4, N2O, NH3 of the EcoSIM PK in the grid file; CO2 also as `atm_co2_fix` |
@@ -852,7 +877,7 @@ Generated by `tools/ats_pairs.py pair`; do not edit by hand. Each pair is in `pa
 - **Solute transport:** ATS transports the 13 or 17 species with its own advection and diffusion between cells and the atmosphere boundary; the standalone solves its own diffusion, dissolution and advection of the dissolved and gaseous species. The comparison of the two is the point of the report.
 - **Mineral nitrogen and phosphorus at start:** with the microbial model on, the fork's standalone ignores the grid's `CNH4`, `CNO3` and `CPO4` (a seed 20 times larger gave identical output: NH4 and NO3 are zero from the first sample), so its mineral N and P pools start at zero, whereas ATS starts from the input's mole fractions.
 - **Dissolved organic matter and gases at start:** ATS initialises DOC, DON, DOP, acetate and the gases in the water from the input's mole fractions every step it couples; the standalone derives its own initial dissolved organic pools from the organic matter, and its gas concentrations from the atmosphere.
-- **Soil mass per layer:** the coupled run takes the soil bulk density from the ATS rock density (`density rock`, 2170 kg m-3 in the box) times the solid fraction, the standalone from EcoSIM's particle density (2.66 Mg m-3), so the same concentration (g Mg-1) of organic matter is less mass per m2 in ATS (0.76 against 0.93 Mg m-3 at porosity 0.65). The coupling also defines the micropore volume of a layer as the porosity times its volume (`FracSoiAsMicP_vr = POROS_vr`, ATSEcoSIMAdvanceMod.F90), where the standalone uses the layer volume, which takes another factor of the porosity from the soil mass the biomass and organic matter are made from.
+{soil_mass_text}
 - **Root-turnover litter recharge:** the coupling adds litter from prescribed roots when the microbial model and phenology are on; the standalone has no such term.
 - **Microbial biomass by functional group:** the fork's standalone history gives total microbial C, N and P per layer; the ATS side gives all groups, pools and complexes.
 - **Soil water and heat:** EcoSIM's own solver and soil thermal properties in the standalone, ATS Richards and the three-phase thermal model in the coupled run; the coupled run replaces EcoSIM's soil state every hour.

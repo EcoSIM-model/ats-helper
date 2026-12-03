@@ -228,6 +228,29 @@ class WritePairTests(unittest.TestCase):
             self.assertIsNone(pl["veg"])                      # the standalone turns its microbial model off with prescribed phenology
             self.assertTrue(pl["p"].get("phenology_dropped"))
 
+    def test_a_build_with_soil_parameters_gets_the_grid_files_soil_and_particle_density(self):
+        # a PK that takes the texture and the rock density from its input must get the standalone's; its exchange capacities
+        # are fixed in EcoSIM, so they are no PK parameters and the standalone's grid carries the same values
+        with tempfile.TemporaryDirectory() as d:
+            case_dir = Path(d) / "microbe_bgc_box"
+            shutil.copytree(BOX, case_dir, ignore=shutil.ignore_patterns("pairs"))
+            c = case_mod.load(case_dir)
+            microbe.generate_pairs(c, {"build": "merged", "soil_props": True}, ECOSIM)
+            pair = c.pair_dir("single_cell.boxsbgc_equiv")
+            ats = (pair / "ats_match.xml").read_text()
+            for name, value in (("sand content [g kg^-1]", "400.0"), ("silt content [g kg^-1]", "400.0")):
+                self.assertIn(f'name="{name}" type="double" value="{value}"', ats)
+            self.assertNotIn("exchange capacity", ats)
+            import netCDF4
+            with netCDF4.Dataset(pair / "grid.nc") as g:
+                self.assertEqual(float(g["AEC"][0, 0]), microbe.FIXED_AEC)
+                self.assertEqual(float(g["CEC"][0, 0]), microbe.FIXED_CEC)
+            from tools.ats_ecosim_pairs import xmledit
+            rho = xmledit.constant_value(xmledit.plist(xmledit.parse_xml((pair / "ats_match.xml").read_text()).getroot(), "state", "evaluators", "density_rock"))
+            self.assertAlmostEqual(float(rho.get("value")), 2660.0)
+            self.assertIn("soil properties", (c.pairs_dir / "README.md").read_text())
+            self.assertNotIn("Soil mass per layer:", (c.pairs_dir / "README.md").read_text())
+
     def test_the_site_and_calendar_may_be_values_or_sublists_read_from_the_forcing_file(self):
         hourly = ROOT / "cases" / "pft_tests" / "data" / "daymet_TaylorRiverCO_hourly.h5"
         if not hourly.is_file():
