@@ -1,7 +1,7 @@
 # EcoSIM PK: an exact hourly clock, and EcoSIM concurrent across ranks
 
 Changes to `src/pks/ecosim/EcoSIM_ATS_interface.{cc,hh}` of ATS (base `7a9a55e7`; see `git -C repos/amanzi/src/physics/ats show 9a0e9c1a`).
-Committed in the ATS submodule on `agraus/ecosim_microbes` as `9a0e9c1a` (not pushed). Built in a copy of the `ats-helper-build-merged-geochem-amd64` volume (`make install` in `/ats-build/build/amanzi`, as root); tested as below.
+Committed in the ATS submodule on `agraus/ecosim_microbes` as `9a0e9c1a` (on `AndrewGraus/ats`). Built in a copy of the `ats-helper-build-merged-geochem-amd64` volume (`make install` in `/ats-build/build/amanzi`, as root); tested as below.
 
 ## 1. Exact hourly clock (on by default; `exact hourly clock` = false is for debugging only)
 

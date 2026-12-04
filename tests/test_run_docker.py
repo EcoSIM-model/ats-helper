@@ -138,12 +138,24 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('type=volume,source=my-other-build,target=/ats-build', self.create_call())
 
-    def test_default_build_is_unchanged(self):
+    def test_default_build_includes_geochemistry(self):
         result = self.launch('--build-ats-ecosim')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        create = self.create_call()
+        self.assertIn('type=volume,source=ats-helper-build-geochem-arm64,target=/ats-build', create)
+        self.assertIn('ATS_GEOCHEMISTRY=1', create)
+
+    def test_no_geochemistry_uses_the_legacy_volume_without_the_switch(self):
+        result = self.launch('--build-ats-ecosim', '--no-geochemistry')
         self.assertEqual(result.returncode, 0, result.stderr)
         create = self.create_call()
         self.assertIn('type=volume,source=ats-helper-build-arm64,target=/ats-build', create)
         self.assertFalse(any('ATS_GEOCHEMISTRY' in a for a in create))
+
+    def test_reproduce_and_fetch_sources_accept_the_default(self):
+        for options in (('--reproduce', 'example-case'), ('--fetch-sources',)):
+            result = self.launch(*options)
+            self.assertNotEqual(result.returncode, 2, (options, result.stderr))
 
     def test_geochemistry_is_refused_with_reproduce_and_fetch(self):
         for options in (('--reproduce', 'example-case', '--geochemistry'), ('--fetch-sources', '--geochemistry')):

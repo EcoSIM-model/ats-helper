@@ -12,7 +12,7 @@ Background and evidence: [the feasibility note](../../../docs/alquimia-ecosim-fe
 
 1. **Check that the build can do it.** Select the environment as in
    [build-ats-ecosim](../build-ats-ecosim/SKILL.md) and run `ats --list_pks | grep -i alquimia`. Geochemistry is
-   opt-in: `run_docker.sh --build-ats-ecosim --geochemistry` builds it in its own volume. If the PK type is missing, say so
+   in the default build (`run_docker.sh --build-ats-ecosim`, volume `ats-helper-build-geochem-<arch>`); `--no-geochemistry` leaves it out. If the PK type is missing, say so
    and use [the build reference](references/build-and-source.md); it also describes the EcoSIM PK source change that
    reactive transport needs (`tools/ats_alquimia_check.py --ats-src` reports an unchanged source). Do not change model
    sources or the build script unless the user asked; report them as blockers instead.

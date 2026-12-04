@@ -11,7 +11,7 @@ Sources read: Amanzi `f96df4bce`, ATS `36129c1d` (branch `agraus/ecosim_microbes
 
 ## Verdict
 
-**Feasible, and demonstrated at the scale of a smoke test.** With a geochemistry build (`run_docker.sh --geochemistry`, 22 minutes on 8
+**Feasible, and demonstrated at the scale of a smoke test.** With a geochemistry build (now the default of `run_docker.sh --build-ats-ecosim`, 22 minutes on 8
 cores) and the one-line PK change, the Mancos column ran 30 days and the hillslope 2 days with EcoSIM microbes, prescribed phenology
 and Alquimia/PFLOTRAN in one input: no failed steps, no non-finite or negative concentrations, pH responding to respiration.
 That is a test of the coupling, not of the chemistry: the rates and pore waters are placeholders and O2 is exhausted within

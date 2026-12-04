@@ -22,8 +22,9 @@ if [[ ! -f "$ATS_SRC_DIR/src/pks/ecosim/EcoSIM_ATS_interface.cc" ]]; then
     exit 2
 fi
 
-# Geochemistry (PETSc, PFLOTRAN, CrunchTope, Alquimia) is opt-in: ATS_GEOCHEMISTRY=1 (run_docker.sh --geochemistry,
-# which also selects a separate build volume). The two configurations cannot share a build tree.
+# Geochemistry (PETSc, PFLOTRAN, CrunchTope, Alquimia) is selected by ATS_GEOCHEMISTRY=1. run_docker.sh sets it by default (and
+# selects the volume ats-helper-build-geochem-<arch>); run_docker.sh --no-geochemistry and reproduce-case.sh leave it unset, which
+# builds without it. The two configurations cannot share a build tree.
 if [[ "${ATS_GEOCHEMISTRY:-0}" == 1 ]]; then
     geochemistry_mode=geochemistry
     geochemistry_options=(--enable-geochemistry)
@@ -33,11 +34,11 @@ else
 fi
 mkdir -p "$ATS_BASE/logs" "$ATS_BASE/source-mirrors"
 if [[ -f "$ATS_BASE/logs/build-geochemistry.txt" && "$(cat "$ATS_BASE/logs/build-geochemistry.txt")" != "$geochemistry_mode" ]]; then
-    echo "This build volume was configured with geochemistry=$(cat "$ATS_BASE/logs/build-geochemistry.txt"); use a separate volume (run_docker.sh --geochemistry)." >&2
+    echo "This build volume was configured with geochemistry=$(cat "$ATS_BASE/logs/build-geochemistry.txt"); use a separate volume (run_docker.sh, with or without --no-geochemistry)." >&2
     exit 2
 fi
 if [[ ! -f "$ATS_BASE/logs/build-geochemistry.txt" && -x "$AMANZI_DIR/bin/ats" && "$geochemistry_mode" == geochemistry ]]; then
-    echo 'This build volume already holds a build without geochemistry; use a separate volume (run_docker.sh --geochemistry).' >&2
+    echo 'This build volume already holds a build without geochemistry; use a separate volume (run_docker.sh without --no-geochemistry).' >&2
     exit 2
 fi
 echo "$geochemistry_mode" > "$ATS_BASE/logs/build-geochemistry.txt"

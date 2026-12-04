@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: ./run_docker.sh [--ubuntu] [--fresh] [--platform linux/amd64|linux/arm64] [--geochemistry] [--build-ats-ecosim | --reproduce CASE | --fetch-sources [SET]]
+Usage: ./run_docker.sh [--ubuntu] [--fresh] [--platform linux/amd64|linux/arm64] [--no-geochemistry] [--build-ats-ecosim | --reproduce CASE | --fetch-sources [SET]]
 
 Build an Ubuntu 24.04 ATS compiler image and open a container shell.
 The latest container record is saved to .docker/container.json.
@@ -16,9 +16,12 @@ The latest container record is saved to .docker/container.json.
                  repos/ecosim are missing, the pinned default set of sources.json is fetched first
                  (ATS_HELPER_SOURCES=local skips that and builds what you have).
                  Set JOBS to control parallel compilation (default 2).
-  --geochemistry Opt in to geochemistry (PETSc, PFLOTRAN, CrunchTope, Alquimia) with --build-ats-ecosim, or to open a
-                 shell on that build. It uses its own build volume (ats-helper-build-geochem-<arch>): a build
-                 with and without geochemistry cannot share a build tree. Not available with --reproduce.
+  --no-geochemistry
+                 The build and the shell include geochemistry (PETSc, PFLOTRAN, CrunchTope, Alquimia) by default,
+                 in the build volume ats-helper-build-geochem-<arch>. This option builds without it (or opens a shell on
+                 that build) in the volume ats-helper-build-<arch>: a build with and without geochemistry cannot
+                 share a build tree. --geochemistry is accepted and is the default. A --reproduce run never
+                 builds geochemistry (the cases pin builds without it) and has its own volume.
   --fetch-sources [SET]
                  Put the pinned Amanzi, ATS and EcoSIM sources (the default set of sources.json, or SET)
                  in repos/amanzi and repos/ecosim; existing checkouts are never changed.
@@ -36,7 +39,8 @@ fetch_sources=false
 fetch_set=
 reproduce_case=
 prepare_only=false
-geochemistry=false
+geochemistry=true            # the default; --no-geochemistry turns it off
+geochemistry_explicit=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --ubuntu) shift ;;
@@ -49,7 +53,8 @@ while [[ $# -gt 0 ]]; do
             [[ $# -ge 2 ]] || { echo '--reproduce requires a case name.' >&2; exit 2; }
             reproduce_case=$2; shift 2 ;;
         --prepare-only) prepare_only=true; shift ;;
-        --geochemistry) geochemistry=true; shift ;;
+        --geochemistry) geochemistry=true; geochemistry_explicit=true; shift ;;
+        --no-geochemistry) geochemistry=false; shift ;;
         --platform)
             if [[ $# -lt 2 ]]; then
                 echo 'Error: --platform requires linux/amd64 or linux/arm64.' >&2
@@ -68,14 +73,15 @@ done
 
 project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 if [[ -n "$reproduce_case" ]]; then
-    if [[ "$geochemistry" == true ]]; then
+    if [[ "$geochemistry_explicit" == true ]]; then
         echo '--geochemistry is not available with --reproduce (the cases pin builds without it).' >&2; exit 2
     fi
+    geochemistry=false
     if [[ "$build_ats_ecosim" == true || "$fetch_sources" == true || ! "$reproduce_case" =~ ^[a-z0-9][a-z0-9_-]*$ ||
           ! -f "$project_dir/cases/$reproduce_case/case.json" ]]; then
         echo 'Select one valid reproduction case, without --build-ats-ecosim.' >&2; exit 2
     fi
-elif [[ "$geochemistry" == true && "$fetch_sources" == true ]]; then
+elif [[ "$geochemistry_explicit" == true && "$fetch_sources" == true ]]; then
     echo '--geochemistry applies to --build-ats-ecosim or a shell, not --fetch-sources.' >&2; exit 2
 elif [[ "$prepare_only" == true ]]; then
     echo '--prepare-only requires --reproduce CASE.' >&2; exit 2

@@ -1,7 +1,27 @@
 {
   "schema_version": 1,
-  "default": "ats-ecosim",
+  "default": "ats-ecosim-microbes",
   "sets": {
+    "ats-ecosim-microbes": {
+      "description": "ATS and EcoSIM with the microbial model, the sources of the microbe twins (cases/microbe_bgc_box, microbe_bgc_column, microbe_bgc_hillslope). Pins the tips of the two branches named below; move the commits when the branches move.",
+      "sources": {
+        "amanzi": {
+          "url": "https://github.com/jinyun1tang/amanzi.git",
+          "commit": "f96df4bce4b61e1232f5fd4bbbb455cbd4cf5ce8"
+        },
+        "ats": {
+          "url": "https://github.com/AndrewGraus/ats.git",
+          "branch": "agraus/ecosim_microbes",
+          "commit": "2cfa3747b56ca0c941f5563e0104f355643b4d1f",
+          "override_amanzi_gitlink": true
+        },
+        "ecosim": {
+          "url": "https://github.com/EcoSIM-model/EcoSIM.git",
+          "branch": "agraus/ecosim_microbes",
+          "commit": "ecf7ec0a55c5e16eeff733388d059a3ac8068da2"
+        }
+      }
+    },
     "ats-ecosim": {
       "description": "ATS with the EcoSIM PK (ecosim-pk-only, shared surface layer removed) and the matching standalone-match EcoSIM; the sources of cases/pft_tests.",
       "sources": {

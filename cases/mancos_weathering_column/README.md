@@ -21,7 +21,7 @@ Run from this folder, with the EcoSIM trait file at `../../repos/ecosim/input_da
 cd /ats-helper/cases/mancos_weathering_column
 python3 ../../tools/ats_alquimia_check.py mancos_column.xml        # static checks, no model
 ats --xml_file=mancos_column_no_chemistry.xml                      # EcoSIM side, any build of the merged sources
-ats --xml_file=mancos_column.xml                                   # needs a geochemistry build: ./run_docker.sh --build-ats-ecosim --geochemistry
+ats --xml_file=mancos_column.xml                                   # needs a geochemistry build (the default of ./run_docker.sh --build-ats-ecosim)
 ```
 
 Do not run `tools/ats_pairs.py` on this folder: there is no standalone EcoSIM with Alquimia to pair with.

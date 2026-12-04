@@ -1,7 +1,6 @@
 # Build with geochemistry, and the EcoSIM PK change
 
-Checked against `docker/build-ats-ecosim.sh` and `bootstrap.sh` of Amanzi `f96df4bce`. Nothing here was built: the full
-build takes hours and the committed one disables geochemistry. Treat it as the plan, and report each step's outcome.
+Checked against `docker/build-ats-ecosim.sh` and `bootstrap.sh` of Amanzi `f96df4bce`. The default build of `run_docker.sh` now includes geochemistry (about 21 minutes with 8 jobs); `--no-geochemistry` and `--reproduce` disable it.
 
 ## What is missing
 
@@ -14,8 +13,8 @@ build takes hours and the committed one disables geochemistry. Treat it as the p
 
 ## Build
 
-`JOBS=8 ./run_docker.sh --build-ats-ecosim --geochemistry` (or `ATS_GEOCHEMISTRY=1` for `docker/build-ats-ecosim.sh` in a
-container). The flag selects the volume `ats-helper-build-geochem-<arch>`, passes `--enable-geochemistry` instead of
+`JOBS=8 ./run_docker.sh --build-ats-ecosim` (geochemistry is the default; `ATS_GEOCHEMISTRY=1` for `docker/build-ats-ecosim.sh` in a
+container). The default selects the volume `ats-helper-build-geochem-<arch>`, passes `--enable-geochemistry` instead of
 `--disable-petsc --disable-geochemistry`, and ends by requiring `chemistry alquimia` in `ats --list_pks`. A volume
 records its mode in `logs/build-geochemistry.txt`; the script refuses to mix modes. Not available with `--reproduce`
 (the cases pin builds without geochemistry).
@@ -53,5 +52,4 @@ The engine's pH and the proton source need two changes that must be built togeth
 
 Without the EcoSIM side a new ATS fails the container-size guard; without it EcoSIM sees pH 0 (see the feasibility note, C7).
 `docker/build-ats-ecosim.sh` builds only EcoSIM's **committed** HEAD and refuses a volume whose cached EcoSIM is another commit:
-commit EcoSIM, then build into a volume of its own (`ATS_HELPER_BUILD_VOLUME=<name> ./run_docker.sh --build-ats-ecosim
---geochemistry`), which also keeps the earlier build as a before-and-after baseline.
+commit EcoSIM, then build into a volume of its own (`ATS_HELPER_BUILD_VOLUME=<name> ./run_docker.sh --build-ats-ecosim`), which also keeps the earlier build as a before-and-after baseline.

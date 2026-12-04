@@ -3,7 +3,7 @@
 The hillslope of [`cases/mancos_weathering_hillslope`](../mancos_weathering_hillslope/README.md) with **only EcoSIM's own
 biogeochemistry**: no Alquimia, no PFLOTRAN, no minerals, no ion exchange, no pH chemistry. The transported species are the 17 tracers of
 the EcoSIM coupling (8 gases, 5 nutrients, 4 dissolved organics, in the order of `ATSTracerMapMod`), with the names and initial values of
-[`cases/microbe_bgc_column`](../microbe_bgc_column), so it runs on any build of the merged sources (no geochemistry build needed).
+[`cases/microbe_bgc_column`](../microbe_bgc_column), so it runs on any build of the merged sources (a geochemistry build is not needed, but the default one works and gives identical results).
 
 | file | what it is |
 |---|---|
@@ -32,40 +32,37 @@ The EcoSIM trait file is read from `../../repos/ecosim/input_data/`, as in the o
 
 ## Running it
 
-Serial, in a Docker build volume of the merged sources (the one with EcoSIM `747977d6`, `ats-helper-build-merged-geochem-amd64`, works; so does any
-build that runs `cases/mancos_weathering_hillslope/mancos_hillslope_no_chemistry.xml`). With the repository mounted read-only and the run folder over
-the case folder:
+On any build of the default sources (`./run_docker.sh --ubuntu --build-ats-ecosim`, volume `ats-helper-build-geochem-<arch>`; a build without geochemistry (`--no-geochemistry`, volume `ats-helper-build-<arch>`) gives identical results, and the build must be the EcoSIM PK with the
+`exact hourly clock` and concurrent-rank changes, which the default sources `agraus/ecosim_microbes` have). With the repository mounted read-only and the run folder over the case folder:
 
 ```bash
 H=$PWD; R=$H/cases/microbe_bgc_hillslope/pairs/729d            # pairs/ is not tracked by git
+V=ats-helper-build-geochem-$(docker image inspect --format '{{.Architecture}}' ats-helper-ubuntu:24.04)
 mkdir -p $R && cp -r cases/microbe_bgc_hillslope/data cases/microbe_bgc_hillslope/microbe_bgc_hillslope.xml $R/
 docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp \
-  -v ats-helper-build-merged-geochem-amd64:/ats-build:ro -v $H/docker:/ats-helper/docker:ro \
+  -v $V:/ats-build:ro -v $H/docker:/ats-helper/docker:ro \
   -v $H:/scratch/x:ro -v $R:/scratch/x/cases/microbe_bgc_hillslope -w /scratch/x/cases/microbe_bgc_hillslope \
-  ats-helper-ubuntu:24.04 bash -c "source /ats-helper/docker/ats-env.sh; mpiexec -n 1 ats --xml_file=microbe_bgc_hillslope.xml 2>&1 \
+  ats-helper-ubuntu:24.04 bash -c "source /ats-helper/docker/ats-env.sh; mpiexec -n 8 ats --xml_file=microbe_bgc_hillslope.xml 2>&1 \
     | grep -a -v -E '^ (L,NY|NY )|^rewriting existing HDF5' | awk 'NR<=3000 || /Cycle =|EcoSIM|wallclock|ENDRUN|Failed|failed/' > run.log"
 python3 tools/ats_microbe_report.py $R                      # docs/reports/729d_ats/report.html (use --name to rename)
 ```
 
-- **Cost:** about 3 hours of wall clock serially for 729 days, about 6 GB of visualization output (the biomass fields dominate). The log is filtered
-  because the flow solvers print several MB per simulated day.
-- **Parallel:** `mpiexec -n 8 ats ...` works with the EcoSIM PK changes of [`docs/ecosim-pk-clock-and-parallel.md`](../../docs/ecosim-pk-clock-and-parallel.md) (the committed ATS `7a9a55e7` deadlocks for N >= 2:
-  it ran EcoSIM one rank at a time, and a collective evaluator update inside that section hung the other ranks). With them 729 days take 25 min on 8 ranks (8185 s serially, 5.5x) and agree with
-  the serial run to 1e-4 in the whole-slope totals. Rank counts above the number of columns (100) were not tried.
+- **Cost:** 729 days take about 53 min on 8 ranks (3165 s; 8185 s serially in an earlier build) and about 6 GB of visualization output (the biomass fields dominate). The log is filtered
+  because the flow solvers print several MB per simulated day. Use `mpiexec -n 1` for a serial run. Rank counts above the number of columns (100) were not tried.
+- **Parallel:** EcoSIM runs concurrently on all ranks ([`docs/ecosim-pk-clock-and-parallel.md`](../../docs/ecosim-pk-clock-and-parallel.md)). Earlier PK versions (before ATS `9a0e9c1a`) deadlocked for N >= 2.
 - **No spin-up:** the initial pressure is the hillslope template's nearly flat water table that meets the outlet, so the upper slope starts deeply
   unsaturated and the microbes start from EcoSIM's own initial biomass and organic matter. The first weeks adjust to that state; nothing here is calibrated.
 
 ## What was run
 
-`microbe_bgc_hillslope.xml`, 729 days, serial, merged build (EcoSIM `747977d6`): exit 0 after 8,185 s, 1800 cells, 17 species, 5.5 GB of visualization output; all fields finite,
-biomass never negative. Report: `docs/reports/microbe_bgc_hillslope_729d/report.html`. What it shows, as a guide to reading the model and not as a result to quote:
+`microbe_bgc_hillslope.xml`, 729 days, 8 ranks, default-source build (EcoSIM `ecf7ec0a`, ATS `2cfa3747`, field capacity and wilting point from the ATS retention curve): exit 0 after 3165 s, 1800 cells, 17 species;
+all 17,496 EcoSIM runs 3600 s apart. As a guide to reading the model and not as a result to quote:
 
-- dissolved O2 is below 0.01 g O2 m-3 in every cell of the top 2 m from day 1 on (no gas phase), so most respiration is not aerobic;
-- net CO2-C 2,837 g C m-2 over the run, 87 % of it from the top 2 m, with a burst in the thaw (about days 160-230, up to about 50 g C m-2 d-1) and almost nothing after about day 300; the outlet
-  segment releases 13 % less per m2 than the top segment; heterotroph carbon rises from 1,491 to 3,564 g C m-2 (day 210) and falls to 760;
-- net N2 + N2O only 6.5 g N m-2, 92 % of it in the first 30 days while the initial nitrate lasts;
-- 27-61 % (by segment) of the CO2 EcoSIM produced left the subsurface through the surface and the outlet, more at the outlet end; DOC, DON, DOP, acetate and H2 have sinks far above their stocks, so
-  the transport solver's non-negativity floor adds mass for them (the report flags it), as in the microbe column.
+- dissolved O2 is below 0.01 g O2 m-3 in every cell of the top 2 m by day 30 (no gas phase and no atmosphere exchange in the coupled transport), so most respiration is not aerobic;
+- net CO2-C 361 g C m-2 over the run (266, 55 and 39 g C m-2 in the three weathering zones), almost the same in the five 200 m segments; heterotroph carbon goes from 4,990 to 1,284 g C m-2
+  (the start-up biomass is spread over all 18 layers of the 22 m columns, so the start value is about 3.3 times that of the first serial run, which put it in the upper layers);
+- net N2 + N2O 8.4 g N m-2, rising from 7.2 (top segment) to 10.2 (outlet segment);
+- the daily snapshots of the cell fields give 1.01 (CO2), 0.72 (O2) and 0.96 (NO3) of the exact hourly totals: use the hourly records for budgets (the report does).
 
 ## Clock
 

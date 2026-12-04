@@ -44,8 +44,12 @@ session under `.docker/containers/`, ignored by Git). The skills read it and run
 
 ## Download the sources
 
-The default sources are the pinned set `ats-ecosim` of [`sources.json`](sources.json): Amanzi, ATS (the
-EcoSIM PK) and EcoSIM at fixed commits, the ones `cases/pft_tests` uses. Put them in `repos/` with:
+The default sources are the set `ats-ecosim-microbes` of [`sources.json`](sources.json): Amanzi
+(`jinyun1tang/amanzi`), ATS from `AndrewGraus/ats` and EcoSIM from `EcoSIM-model/EcoSIM`, both on the branch
+`agraus/ecosim_microbes` (the microbial model and the sources of the microbe twins). The set pins the commit at
+the tip of each branch, so a download is repeatable; when you push more to a branch, move its pin in
+`sources.json`. The older set `ats-ecosim` (ATS `ecosim-pk-only`, EcoSIM `standalone_match`) is the one
+`cases/pft_tests` uses (`--case pft_tests`). Put the default sources in `repos/` with:
 
 ```bash
 python3 docker/fetch_sources.py        # or: ./run_docker.sh --fetch-sources
@@ -72,22 +76,28 @@ Your own checkouts are built as they are; `ATS_HELPER_SOURCES=local` skips the f
 ATS checkout must contain the EcoSIM kernel (`src/pks/ecosim/EcoSIM_ATS_interface.cc`).
 
 The build compiles the third-party libraries, ATS and EcoSIM (from the committed `repos/ecosim`) into the
-volume; the first one takes hours. A cached EcoSIM of another commit stops the build: use a separate volume.
+volume; the first one takes about 20 minutes with 8 jobs (longer with fewer). A cached EcoSIM of another commit stops the build: use a separate volume.
 Do not run `git submodule update` in Amanzi afterwards, it restores Amanzi's recorded ATS commit.
 
 Results, inside the container: `ats` is `/ats-build/install/amanzi/bin/ats` (check
 `ats --list_pks | grep EcoSIM`); logs and source revisions are in `/ats-build/logs/`.
 
-### With geochemistry (Alquimia)
+### Geochemistry (Alquimia) is in the default build
+
+The default build includes PETSc, PFLOTRAN, CrunchTope and Alquimia, in the volume `ats-helper-build-geochem-<arch>`, and
+requires `chemistry alquimia` in `ats --list_pks` at the end. From the same sources it gives bit-identical results to a
+build without them (checked for the microbe box, the column and the 8-rank hillslope), at about 0.7 GB more volume and
+about the same build time.
 
 ```bash
-JOBS=8 ./run_docker.sh --build-ats-ecosim --geochemistry     # PETSc, PFLOTRAN, CrunchTope, Alquimia; own volume
+JOBS=8 ./run_docker.sh --build-ats-ecosim                    # with geochemistry (default)
+JOBS=8 ./run_docker.sh --build-ats-ecosim --no-geochemistry  # PETSc, PFLOTRAN, CrunchTope, Alquimia left out; volume ats-helper-build-<arch>
 ```
 
-The default build has none of them. `--geochemistry` uses the separate volume `ats-helper-build-geochem-<arch>` (a build
-tree cannot be switched between the two) and requires `chemistry alquimia` in `ats --list_pks` at the end. It builds
-the sources in `repos/` as they are; reactive transport needs the one-line EcoSIM PK change in
-[the feasibility note](docs/alquimia-ecosim-feasibility.md). Not available with `--reproduce`.
+A build tree cannot be switched between the two, hence the two volumes (`ats-helper-build-<arch>` is also what older
+builds of this repository used). `--geochemistry` is still accepted. Reactive transport needs the one-line EcoSIM PK change
+in [the feasibility note](docs/alquimia-ecosim-feasibility.md). `--reproduce` always builds without geochemistry in its own volume
+(`--reproduce` with `--geochemistry` is refused).
 
 ## Build ATS without EcoSIM
 
@@ -134,7 +144,7 @@ Outputs under `/ats-helper` appear on the host (owned by root on Linux).
 
 Each case pins the Amanzi, ATS and EcoSIM commits (inline in its `case.json`, or by naming a set of
 [`sources.json`](sources.json)) and the checksums of its inputs, downloads the sources,
-builds in its own volume (separate from your development build; the first build takes hours), runs, and
+builds in its own volume (separate from your development build; the first build takes 20-30 minutes with 8 jobs), runs, and
 writes an HTML report under `build-logs/reproduce/<case>/<run>/`. A nonzero exit means preparation, build,
 simulation or comparison failed; read the report and logs. Options: `JOBS=4` (compile jobs),
 `--prepare-only` (download and verify sources and inputs only), `--platform linux/arm64|linux/amd64`.
@@ -153,7 +163,7 @@ revision that contains the case; the pins do not follow later branch updates.
 [`cases/mancos_weathering_column`](cases/mancos_weathering_column/README.md) and
 [`cases/mancos_weathering_hillslope`](cases/mancos_weathering_hillslope/README.md) couple Alquimia (PFLOTRAN) to the
 EcoSIM microbe model and prescribed phenology for Mancos Shale weathering. They need a geochemistry build
-(`./run_docker.sh --build-ats-ecosim --geochemistry`) and have run 30 days (column) and 2 days (hillslope) there; the
+(the default `./run_docker.sh --build-ats-ecosim`) and have run 30 days (column) and 2 days (hillslope) there; the
 chemistry is a placeholder, not a calibrated model. Each case has a `*_no_chemistry.xml` twin that runs the EcoSIM side
 on a build without Alquimia. [`cases/microbe_bgc_hillslope`](cases/microbe_bgc_hillslope/README.md) is the same hillslope with the EcoSIM
 biogeochemistry only (17 species, no geochemistry at all); `tools/ats_microbe_report.py` reports it. What the coupling does not represent and what to decide:
