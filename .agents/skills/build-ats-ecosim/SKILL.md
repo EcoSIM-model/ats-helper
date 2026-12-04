@@ -30,7 +30,15 @@ Read the current scripts and [README](../../../README.md) before execution.
 - Inspect origins, commit hashes, working trees, and recursive submodule status.
   Honor user-specified revisions. Otherwise reuse a compatible checkout already
   containing the EcoSIM PK; do not update branch tips just to rebuild.
-- The known build pairing is Amanzi `master`, ATS `agraus/ecosim_pk`, and the
+- By default (the microbe twins `cases/microbe_bgc_*`, and anything else not tied to a locked case) use the
+  sources pinned in the default set `ats-ecosim-microbes` of `sources.json` (`--build-ats-ecosim` fetches it
+  into `repos/` when that is empty): Amanzi from `jinyun1tang/amanzi`, ATS from `AndrewGraus/ats` (branch
+  `agraus/ecosim_microbes`; its commit is not the one Amanzi records, so fetch it from its own URL and check it
+  out in the ATS submodule), and EcoSIM from `EcoSIM-model/EcoSIM` (branch `agraus/ecosim_microbes`).
+- For `cases/pft_tests` use the set its `case.json` names, `ats-ecosim`: ATS `AndrewGraus/ats` branch
+  `ecosim-pk-only`, EcoSIM `EcoSIM-model/EcoSIM` branch `agraus/standalone_match`
+  (`python3 docker/fetch_sources.py --case pft_tests`). `./reproduce.sh pft_tests` does this in its own volume.
+- The older known pairing is Amanzi `master`, ATS `agraus/ecosim_pk`, and the
   EcoSIM ref declared in Amanzi's `config/SuperBuild/TPLVersions.cmake`
   (`agraus/PrescribedPhenology` in the validated build). Confirm the ATS source
   contains `src/pks/ecosim/EcoSIM_ATS_interface.cc`.
@@ -49,7 +57,7 @@ EcoSIM edits cannot be built by that script until handled explicitly; do not
 silently discard or commit them. An existing cached EcoSIM source must match
 that HEAD. For a conflict or incompatible compiler/dependency configuration,
 preserve the cache and explain the need for a separate build tree. The launcher
-currently fixes the volume name; it has no custom-volume flag.
+picks the volume by mode (below); `ATS_HELPER_BUILD_VOLUME` overrides the name.
 
 ## Select the container
 
@@ -95,7 +103,9 @@ JOBS=2 ./run_docker.sh --ubuntu --build-ats-ecosim
 
 For an explicitly requested x86 Linux target, add `--platform linux/amd64`.
 The launcher uses image `ats-helper-ubuntu:24.04` and volume
-`ats-helper-build-<image architecture>` mounted at `/ats-build`. Keep validation
+`ats-helper-build-geochem-<image architecture>` mounted at `/ats-build`: the default build includes geochemistry
+(PETSc, PFLOTRAN, CrunchTope, Alquimia). `--no-geochemistry` builds without it in `ats-helper-build-<image architecture>`;
+a build tree cannot switch between the two. Keep validation
 on the same architecture and volume. `--fresh` rebuilds the compiler image
 without layer cache; it does not clear source, TPLs, or installed libraries.
 

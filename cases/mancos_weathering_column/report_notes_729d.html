@@ -1,0 +1,22 @@
+<p><b>The runs.</b> Geochemistry build with the main branch merged into the EcoSIM branch (ATS <code>7a9a55e7</code>, EcoSIM <code>747977d6</code>,
+PFLOTRAN 5.0.0, Alquimia 1.2.0), serial, hourly EcoSIM step, 729 days from day 0 of 1980 with the hourly Taylor River forcing shared with
+<code>pft_tests</code>. <i>without chemistry</i> is <code>mancos_column_no_chemistry.xml</code>: the same input with the engine replaced by transport of the
+same 25 species. Both runs complete the 729 days (881 s and 760 s wall clock).</p>
+
+<p><b>The starting waters differ, so this is not an initial-condition-matched comparison.</b> The run without chemistry starts uniform at the typed
+values of the weathered zone; the run with chemistry starts from each zone's water solved at calcite, dolomite and gypsum equilibrium
+(pH 7.7 to 7.9 in the top cells). Differences in the species that start differently (O2, DIC, Ca, Mg, Na, K, SO4, Cl, H+) are not a chemistry effect alone.</p>
+
+<p><b>The first version of this run stopped at day 97, and why.</b> PFLOTRAN aborted in cell 48 ("Too many reaction cuts (11)", 21 iterations). The cause was
+traced from the log and the outputs: EcoSIM's hydrogen uptake in the cell exceeded the H2(aq) in the cell, so transport reset the total to its
+1e-40 floor; PFLOTRAN started from the previous step's free-ion concentration (4.1e-7 mol/L). For a species whose total is zero the Newton update
+lowers its log concentration by 1 per iteration, so reaching the converged 8e-16 takes ln(4.1e-7/8e-16) = 20 iterations, one more than PFLOTRAN's default limit of 20
+(<code>MAXIMUM_REACTION_ITERATIONS</code>). Cutting the time step does not help, because each cut restarts from the same guess. DOM1 and acetate also sit at the
+floor but their previous free ion was already at the floor, so they converge at once. <b>Fix:</b> <code>MAXIMUM_REACTION_ITERATIONS 120</code> in the CHEMISTRY block of the PFLOTRAN
+input. With it the run passes day 97 and completes with no reaction cut. This is a numerical limit of the engine step, not a pH or charge effect; the underlying
+cause (an EcoSIM sink larger than the pool in a cell) remains, so the floor is still reached; only the solve now converges.</p>
+
+<p><b>Other limits.</b> The starting waters are not charge-balanced; total H+ is negative at the start in 45 of 50 cells (with chemistry) and transport resets it to 0
+(the negative-total handling in ATS is not changed here); oxygen is exhausted within days and nothing resupplies it (no gas phase), so CH4 production dominates;
+the rates, mineral abundances and pore waters are placeholders; the top-cell Ca, Mg, Na, K, SO4 and Cl fall by dilution with precipitation. One realization, serial.
+No run with EcoSIM's pH held at 7.0 was made for the 729-day version (the 120-day control of the earlier report showed no measurable effect of the pH on the microbes).</p>

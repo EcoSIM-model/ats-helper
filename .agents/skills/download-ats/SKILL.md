@@ -104,7 +104,12 @@ guessing a branch.
 
 At the time of writing, Amanzi `master` selects
 `https://github.com/EcoSIM-model/EcoSIM` and `agraus/PrescribedPhenology`.
-The checked-out Amanzi configuration takes precedence over these examples.
+The checked-out Amanzi configuration takes precedence over these examples. For the paired
+runs (the microbe twins and the other cases of this repository), the Amanzi, ATS and EcoSIM URLs and commits to
+download are the ones of the default set `ats-ecosim-microbes` in `sources.json` (ATS and EcoSIM on
+`agraus/ecosim_microbes`), not Amanzi's defaults: run `python3 docker/fetch_sources.py`, which puts them in
+`repos/` and never changes existing checkouts. `cases/pft_tests` names its own set, `ats-ecosim`
+(`--case pft_tests`).
 Honor an explicit user-specified EcoSIM URL or revision and report that override.
 
 For a new EcoSIM destination, set `ECOSIM_SRC_DIR` to the chosen absolute path,
