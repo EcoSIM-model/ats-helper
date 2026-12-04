@@ -34,7 +34,7 @@ def find_vis(path):
 class Run:
     """One run's visualization output, read lazily. `days` are the snapshot times of the subsurface visualization."""
 
-    def __init__(self, path, label=None):
+    def __init__(self, path, label=None, tmax=None):
         vis = find_vis(path)
         self.dir = vis.parent
         self.label = label or self.dir.name
@@ -48,6 +48,13 @@ class Run:
         self.keys = sorted(self.h5[ref].keys(), key=int)
         self.ncell = int(np.array(self.h5[ref][self.keys[0]]).size)
         self.days = np.array([self.h5[ref][k].attrs["Time"] for k in self.keys]) * YEAR_DAYS
+        self.tmax = tmax                                  # only the first `tmax` days are read (snapshots and hourly records)
+        if tmax is not None:
+            keep = self.days <= tmax + 1e-3
+            if not keep.any():
+                raise RunError(f"{vis} has no snapshot within the first {tmax:g} days")
+            self.keys = [k for k, ok in zip(self.keys, keep) if ok]
+            self.days = self.days[keep]
         self.species = self._names("total_component_concentration.") or self._names("mole_fraction.")
         self.minerals = self._names("mineral_volume_fractions.")
         self.has_chemistry = bool(self.minerals) or self.has("pH") or self.has("total_component_concentration.H+")
@@ -117,6 +124,8 @@ class Run:
         if not rows:
             return None
         a = np.array(rows)
+        if self.tmax is not None:
+            a = a[a[:, 0] / 86400.0 <= self.tmax + 1e-3]
         return a[:, 0] / 86400.0, {n.replace("_source", ""): a[:, i] for i, n in enumerate(names) if i > 0 and n.endswith("_source")}
 
     def log_path(self):

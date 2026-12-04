@@ -36,7 +36,7 @@ plt.rcParams.update({
     "font.family": "DejaVu Sans", "lines.linewidth": 1.8, "xtick.labelsize": 8.5, "ytick.labelsize": 8.5,
 })
 
-XLAB = "day of the run"
+XLAB = "time (days)"
 
 
 def style(ax, grid="y"):
@@ -158,9 +158,10 @@ def environment(m, zmax=None):
 # ---------------------------------------------------------------------------------------------------------------------
 # biomass
 # ---------------------------------------------------------------------------------------------------------------------
-def biomass_totals(m):
-    """Heterotroph and autotroph mass of the column: C, N and P against time."""
-    fig, axes = plt.subplots(1, 3, figsize=(12.5, 3.5))
+def biomass_totals(m, figsize=(12.5, 3.5), line_labels=True, legend_top_right=False):
+    """Heterotroph and autotroph mass of the column: C, N and P against time. `line_labels`: names written at the ends of the lines;
+    `legend_top_right`: one legend at the top right of the figure, above the panels, instead of one in the first panel."""
+    fig, axes = plt.subplots(1, 3, figsize=figsize)
     for e, ax in enumerate(axes):
         h, a = m.heter_total(e), m.autor_total(e)
         ax.plot(m.days, h, color=INK, lw=2.2, label="heterotrophs")
@@ -168,12 +169,18 @@ def biomass_totals(m):
         ax.set_ylim(bottom=0)
         ax.set_xlabel(XLAB)
         ax.set_ylabel(f"{ELEMENTS[e]} in biomass [g {ELEMENTS[e]} m⁻²]")
-        ax.set_title(f"{['Carbon', 'Nitrogen', 'Phosphorus'][e]}")
-        ax.annotate("heterotrophs", (m.days[-1], h[-1]), xytext=(-4, 7), textcoords="offset points", ha="right", color=INK, fontsize=8.5)
-        ax.annotate("autotrophs", (m.days[-1], a[-1]), xytext=(-4, 7), textcoords="offset points", ha="right", color=INK2, fontsize=8.5)
+        ax.set_title(f"{['Carbon', 'Nitrogen', 'Phosphorus'][e]}", loc="left" if legend_top_right else "center")
+        if line_labels:
+            ax.annotate("heterotrophs", (m.days[-1], h[-1]), xytext=(-4, 7), textcoords="offset points", ha="right", color=INK, fontsize=8.5)
+            ax.annotate("autotrophs", (m.days[-1], a[-1]), xytext=(-4, 7), textcoords="offset points", ha="right", color=INK2, fontsize=8.5)
         style(ax)
-    axes[0].legend(loc="upper left")
-    fig.tight_layout()
+    if legend_top_right:
+        fig.tight_layout(rect=(0, 0, 1, 0.92))
+        handles, labels = axes[0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc="upper right", ncol=2, frameon=False, fontsize=10)
+    else:
+        axes[0].legend(loc="upper left")
+        fig.tight_layout()
     return fig
 
 

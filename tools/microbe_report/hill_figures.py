@@ -120,10 +120,10 @@ def date_title(h, i, doy0, cal):
     return f"day {h.days[i]:.0f}" + (f" ({cal(doy0 + h.days[i])})" if doy0 is not None else "")
 
 
-def seg_legend(fig, h, loc=(0.805, 0.5), title="slope segment"):
+def seg_legend(fig, h, loc=(0.805, 0.5), title="slope segment", fontsize=9):
     handles = [Line2D([0], [0], color=SEG_RAMP[k], lw=2.6) for k in range(h.nseg)]
     fig.legend(handles, [h.segment_label(k) + (" (top)" if k == 0 else " (outlet)" if k == h.nseg - 1 else "") for k in range(h.nseg)],
-               loc="center left", bbox_to_anchor=loc, fontsize=9, title=title, title_fontsize=9)
+               loc="center left", bbox_to_anchor=loc, fontsize=fontsize, title=title, title_fontsize=fontsize)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -381,42 +381,59 @@ def segment_exact(h, sp):
     return np.array(out)
 
 
-def region_series_figure(h, species, by="segment", title_of=None):
+def region_daily(h, sp, name, area):
+    """Daily means of the hourly net source of `sp` (or "N2+N2O", both in g N) in one region, per m2 of `area` [mass unit m-2 d-1], with
+    the day of each mean; None where the region has no record."""
+    if sp == "N2+N2O":
+        a, b = region_daily(h, "N2", name, area), region_daily(h, "N2O", name, area)
+        return None if a is None or b is None else (a[0], a[1] + b[1])
+    s = h.region_series(sp, name)
+    if s is None:
+        return None
+    return 0.5 * (s["edges"][1:] + s["edges"][:-1]), s["mean"] * h.mw[sp] * 86400.0 / area
+
+
+def region_series_figure(h, species, by="segment", title_of=None, panel=(5.0, 3.1), fs=None):
     """Exact hourly record, daily means, of the net source of each species in each slope segment or each weathering zone
-    [g m-2 d-1 per m2 of the region's ground]. One panel per species."""
+    [g m-2 d-1 per m2 of the region's ground]. One panel per species ("N2+N2O" is the sum of the two, in g N); `panel` is the size of one
+    panel in inches; `fs` sets the size of the text (title, axis labels, tick labels, legend) in points, default the style's."""
     n = len(species)
     ncol = min(n, 3)
     nrow = int(np.ceil(n / ncol))
-    fig, axes = plt.subplots(nrow, ncol, figsize=(5.0 * ncol + 2.0, 3.1 * nrow), squeeze=False)
+    side = 2.0 if fs is None else 2.0 + 0.12 * fs                 # width kept for the legend
+    fig, axes = plt.subplots(nrow, ncol, figsize=(panel[0] * ncol + side, panel[1] * nrow), squeeze=False)
     names = h.seg_names if by == "segment" else [z[0] for z in ZONES]
     for ax, sp in zip(axes.ravel(), species):
         ys = []
         for k, nm in enumerate(names):
-            s = h.region_series(sp, nm)
-            if s is None:
-                continue
             area = h.plan[h.seg_of_column == k].sum() if by == "segment" else h.area
-            y = s["mean"] * h.mw[sp] * 86400.0 / area
-            xc = 0.5 * (s["edges"][1:] + s["edges"][:-1])
-            ax.plot(xc, y, color=SEG_RAMP[k] if by == "segment" else SER[k], lw=1.5)
-            ys.append(y)
+            got = region_daily(h, sp, nm, area)
+            if got is None:
+                continue
+            ax.plot(got[0], got[1], color=SEG_RAMP[k] if by == "segment" else SER[k], lw=1.5)
+            ys.append(got[1])
         y = np.concatenate(ys) if ys else np.array([0.0])
         if np.nanmin(y) < 0 < np.nanmax(y) or np.nanmax(y) <= 0:
             _symlog_axis(ax, float(np.nanmax(np.abs(y))) or 1.0, y)
             ax.axhline(0, color=INK2, lw=0.8)
-        ax.set_title(title_of(sp) if title_of else f"{LABEL[sp]}", loc="left", fontsize=9.5)
-        ax.set_xlabel(XLAB)
-        ax.set_ylabel(f"{BASIS[sp]} m⁻² d⁻¹")
+        name = "N₂ + N₂O" if sp == "N2+N2O" else LABEL[sp]
+        ax.set_title(title_of(sp) if title_of else name, loc="left", fontsize=9.5 if fs is None else fs + 2)
+        ax.set_xlabel(XLAB, fontsize=fs)
+        ax.set_ylabel(f"{'g N' if sp == 'N2+N2O' else BASIS[sp]} m⁻² d⁻¹", fontsize=fs)
         style(ax)
+        if fs is not None:
+            ax.tick_params(labelsize=fs - 1)
+            ax.yaxis.get_offset_text().set_fontsize(fs - 1)
     for ax in axes.ravel()[n:]:
         ax.axis("off")
+    lf = 9 if fs is None else fs                                     # legend text size
+    edge = 0.86 if fs is None else 0.78                              # where the legend starts, as a fraction of the width
+    fig.tight_layout(rect=(0, 0, edge, 1))
     if by == "segment":
-        fig.tight_layout(rect=(0, 0, 0.86, 1))
-        seg_legend(fig, h, loc=(0.865, 0.5))
+        seg_legend(fig, h, loc=(edge + 0.005, 0.5), fontsize=lf)
     else:
-        fig.tight_layout(rect=(0, 0, 0.86, 1))
         handles = [Line2D([0], [0], color=SER[k], lw=2.6) for k in range(len(ZONES))]
-        fig.legend(handles, names, loc="center left", bbox_to_anchor=(0.865, 0.5), fontsize=9, title="weathering zone", title_fontsize=9)
+        fig.legend(handles, names, loc="center left", bbox_to_anchor=(edge + 0.005, 0.5), fontsize=lf, title="weathering zone", title_fontsize=lf)
     return fig
 
 

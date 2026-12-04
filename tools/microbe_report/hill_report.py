@@ -44,6 +44,10 @@ class HillCtx:
                 " The depth axis is a square-root scale; dotted lines mark 2 m and 6 m, the boundaries of the weathering zones.")
 
 
+BIG_FS = 14                                       # text size [pt] of those figures
+BIG = (9.0, 4.8)                                  # size [in] of the panel of a figure that stands alone
+
+
 def pick_rows(h):
     """Four snapshots: the end of January, the peak of the CO2 production, 90 days later, and the last."""
     last = len(h.days) - 1
@@ -201,7 +205,7 @@ def section_biomass(page, c):
                  "(summed over the layers, the three biomass pools and, for the heterotrophs, the five substrate complexes), then along the slope. "
                  "The litter layer is not coupled, so all of it is soil.")
     page.h3("Heterotrophs and autotrophs")
-    page.figure(F.biomass_totals(h), "heterotroph and autotroph C, N and P",
+    page.figure(F.biomass_totals(h, figsize=(15.0, 4.6), line_labels=False), "heterotroph and autotroph C, N and P",
                 "Slope-mean totals against time: carbon (left), nitrogen (middle), phosphorus (right); heterotrophs solid, autotrophs dashed.")
     hC, aC = h.heter_total(0), h.autor_total(0)
     ihp, iap = int(np.argmax(hC)), int(np.argmax(aC))
@@ -340,11 +344,13 @@ def section_respiration(page, c):
     page.h3("When and where: exact hourly record by segment and zone")
     if h.region_obs() is not None:
         sp = [s for s in ("CO2", "O2") if s in h.region_species()]
-        page.figure(HF.region_series_figure(h, sp, "segment"), "CO2 and O2 by slope segment",
-                    "Daily means of the hourly record: net source per m² of each segment's ground, by 200 m segment (light = top of the slope, dark = "
-                    "outlet). CO₂ is released (positive); O₂ is taken up (negative, symmetric logarithmic axis).")
-        page.figure(HF.region_series_figure(h, sp, "zone"), "CO2 and O2 by weathering zone",
-                    "The same by weathering zone, per m² of slope ground.")
+        notes = {"CO2": "CO₂ is released (positive).", "O2": "O₂ is taken up (negative, symmetric logarithmic axis)."}
+        for x in sp:
+            page.figure(HF.region_series_figure(h, [x], "segment", panel=BIG, fs=BIG_FS), f"{x} by slope segment",
+                        f"{LABEL[x]}: daily means of the hourly record, net source per m² of each segment's ground, by 200 m segment "
+                        f"(light = top of the slope, dark = outlet). {notes[x]}")
+            page.figure(HF.region_series_figure(h, [x], "zone", panel=BIG, fs=BIG_FS), f"{x} by weathering zone",
+                        f"{LABEL[x]}: the same by weathering zone, per m² of slope ground.")
         region_table(page, h, "CO2", "Net CO₂-C released over the run, from the hourly record.")
         seg = seg_totals(h, "CO2")
         if seg is not None:
@@ -428,6 +434,13 @@ def section_denitrification(page, c):
     c.metrics["NO3_g_N_m2"], c.metrics["NO2_g_N_m2"] = no3, no2
     page.h3("When and where: exact hourly record by segment and zone")
     if h.region_obs() is not None:
+        page.p("The total denitrification, as this report defines it, is the net N₂ + N₂O source. The first two figures show it: the sum of the "
+               "hourly N₂ and N₂O records (g N), that is the two panels of the figures after them added together.")
+        page.figure(HF.region_series_figure(h, ["N2+N2O"], "segment", panel=BIG, fs=BIG_FS), "total N2 + N2O by slope segment",
+                    "Total denitrification, the net N₂ + N₂O source in g N: daily means of the hourly record per m² of each segment's ground, by 200 m "
+                    "segment (light = top of the slope, dark = outlet; symmetric logarithmic axis where the sign changes).")
+        page.figure(HF.region_series_figure(h, ["N2+N2O"], "zone", panel=BIG, fs=BIG_FS), "total N2 + N2O by weathering zone",
+                    "The same by weathering zone, per m² of slope ground.")
         sp = [s for s in ("N2", "N2O", "NO3", "NO2") if s in h.region_species()]
         page.figure(HF.region_series_figure(h, sp, "segment"), "N species by slope segment",
                     "Daily means of the hourly record: net source per m² of each segment's ground, by 200 m segment (light = top of the slope, dark = "
@@ -649,9 +662,9 @@ def section_checks(page, c):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-def build_hill_report(run, out=None, title=None, name=None, zmax=None):
+def build_hill_report(run, out=None, title=None, name=None, zmax=None, tmax=None):
     """Writes report.html and metrics.json to `out` (default docs/reports/<name>) and returns the path of the HTML."""
-    h = HillRun(run)
+    h = HillRun(run, tmax=tmax)
     if zmax is None:
         zmax = 6.0 if h.total_depth > 6.0 else None
     if name is None:

@@ -30,10 +30,15 @@ def main(argv=None):
     ap.add_argument("--out", help="output folder instead of docs/reports/NAME; writes report.html and metrics.json")
     ap.add_argument("--title")
     ap.add_argument("--zmax", type=float, help="deepest depth [m] of the depth-time maps (default: the whole column, 3 m for one deeper than 6 m)")
+    ap.add_argument("--tmax", type=float, help="hillslope runs: read and report only the first TMAX days (snapshots, hourly records, every figure and number)")
     a = ap.parse_args(argv)
     try:
-        build = build_hill_report if is_hillslope(a.run) else build_report
-        path = build(a.run, out=a.out, title=a.title, name=a.name, zmax=a.zmax)
+        if is_hillslope(a.run):
+            path = build_hill_report(a.run, out=a.out, title=a.title, name=a.name, zmax=a.zmax, tmax=a.tmax)
+        else:
+            if a.tmax is not None:
+                print("warning: --tmax applies to hillslope runs only; ignored", file=sys.stderr)
+            path = build_report(a.run, out=a.out, title=a.title, name=a.name, zmax=a.zmax)
     except RunError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2

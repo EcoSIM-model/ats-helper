@@ -78,6 +78,16 @@ class TestHillRun(unittest.TestCase):
         # the cell order of the files is column by column, top first
         np.testing.assert_array_equal(h.cell_of[:, 1], np.arange(NLAY) + NLAY)
 
+    def test_tmax_keeps_only_the_first_days_of_the_snapshots_and_the_hourly_records(self):
+        tmax = float(self.h.days[1]) + 0.1
+        c = hill.HillRun(self.h.dir, tmax=tmax)
+        self.assertEqual(2, c.nt)
+        np.testing.assert_allclose(c.days, self.h.days[:2])
+        self.assertEqual(2, c.f("saturation_liquid").shape[0])
+        t, rec = c.obs()
+        self.assertLessEqual(t.max(), tmax + 1e-6)
+        self.assertLess(len(t), len(self.h.obs()[0]))
+
     def test_a_single_column_is_refused(self):
         with self.assertRaises(RunError):
             hill.HillRun(write_run(self.tmp / "col", order=ORDER, record=False, ncols=1))

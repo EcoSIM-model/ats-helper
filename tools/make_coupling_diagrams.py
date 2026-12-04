@@ -4,6 +4,7 @@
 Writes, as PNG and SVG:
   ats_ecosim_coupling           flow, energy and transport in ATS linked to EcoSIM (no geochemistry)
   ats_ecosim_alquimia_coupling  the same with the Alquimia (PFLOTRAN) chemistry PK integrated
+  ats_ecosim_coupling_overview    slide version: water, heat and solutes, which code computes each; blank space for the two logos
 
 The figures are 13.33 in wide with text of 10 pt or more, so that a slide that fills the width keeps the text legible.
 They describe the PK tree and the fields exchanged in the cases of this repository (cases/microbe_bgc_column and the other
@@ -184,6 +185,52 @@ def build(with_chem):
     return fig
 
 
+def build_overview():
+    """Slide version: three physics rows (water, heat, solutes), which code computes each, and what crosses between them.
+    The top of each container is left empty for the project logo."""
+    Hs = 6.0
+    L, R = (0.40, 5.30), (8.03, 12.93)                      # containers
+    top, bot = Hs - 0.25, 0.25
+    fig = plt.figure(figsize=(W, Hs), dpi=200)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, W)
+    ax.set_ylim(0, Hs)
+    ax.axis("off")
+    fig.patch.set_facecolor("white")
+
+    for (x0, x1), kind in ((L, "flow"), (R, "eco")):          # logo goes in the empty top of each container
+        ec, fc = COL[kind]
+        ax.add_patch(FancyBboxPatch((x0, bot), x1 - x0, top - bot, boxstyle="round,pad=0,rounding_size=0.16", fc=fc,
+                                    ec="none", alpha=0.35, zorder=0))
+        ax.add_patch(FancyBboxPatch((x0, bot), x1 - x0, top - bot, boxstyle="round,pad=0,rounding_size=0.16", fc="none",
+                                    ec=ec, lw=2.6, zorder=1))
+
+    rows = (  # kind, ATS box, EcoSIM box, ATS -> EcoSIM, EcoSIM -> ATS
+        ("flow", ("Flow", "soil water, ice, ponding"), ("Snow, canopy, water", "evapotranspiration"),
+         "saturation, pressure", "water source"),
+        ("energy", ("Energy", "soil heat, freeze-thaw"), ("Energy balance", "canopy, snow, soil surface"),
+         "temperature", "heat source"),
+        ("transport", ("Transport", "solutes move with the water"), ("Plants + microbes", "C, N, P, O2 reactions"),
+         "concentrations", "reaction sources"),
+    )
+    rh, gap = 1.05, 0.38
+    y1 = top - 1.45                                         # below the logo space
+    mid = (L[1] + R[0]) / 2
+    for kind, (at, ab), (et, eb), right, left in rows:
+        y0 = y1 - rh
+        ec = COL[kind][0]
+        for (x0, x1), (t, b), k in (((L[0] + 0.25, L[1] - 0.25), (at, ab), kind),
+                                    ((R[0] + 0.25, R[1] - 0.25), (et, eb), "eco")):
+            box(ax, x0, x1, y0, y1, k, t, b)
+        ya, yb = y1 - 0.33, y0 + 0.33
+        arrow(ax, (L[1] + 0.05, ya), (R[0] - 0.05, ya), ec, lw=2.4)
+        label(ax, mid, ya + 0.07, right, size=11.5)
+        arrow(ax, (R[0] - 0.05, yb), (L[1] + 0.05, yb), ec, lw=2.4)
+        label(ax, mid, yb - 0.07, left, va="top", size=11.5)
+        y1 = y0 - gap
+    return fig
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "docs" / "figures"))
@@ -196,6 +243,11 @@ def main():
             fig.savefig(out / f"{name}.{ext}", facecolor="white")
         plt.close(fig)
         print(out / f"{name}.png")
+    fig = build_overview()
+    for ext in ("png", "svg"):
+        fig.savefig(out / f"ats_ecosim_coupling_overview.{ext}", facecolor="white")
+    plt.close(fig)
+    print(out / "ats_ecosim_coupling_overview.png")
 
 
 if __name__ == "__main__":

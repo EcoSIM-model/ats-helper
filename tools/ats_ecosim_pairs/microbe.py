@@ -126,7 +126,7 @@ STANDALONE_SLOTS = 20                 # the standalone fixes JZ = 20 (GridMod.F9
 
 # standalone history: the fork's names (HistDataType.F90). Totals per layer; the fork has no per-group biomass.
 HISTORY_FIELDS = [
-    "PSI_vr", "VSPore_vr", "TEMP_vr",
+    "PSI_vr", "VSPore_vr", "rWatFLP_vr", "TEMP_vr",
     "tMicrobeC_vr", "tMicrobeN_vr", "tMicrobeP_vr", "tSOC_vr", "tSON_vr", "POM_C_vr", "MAOM_C_vr",
     "litrC_vr", "litrN_vr", "litrP_vr",
     "NH4_vr", "NO3_vr", "DOC_vr", "DON_vr", "DOP_vr", "acetate_vr",

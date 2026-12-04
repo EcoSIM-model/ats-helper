@@ -25,7 +25,7 @@ ZONES = [("soil", 0.0, 2.0), ("weathered shale", 2.0, 6.0), ("fresh shale", 6.0,
 SEGMENT_M = 200.0                                                                              # width of a slope segment
 
 
-def read_region_record(path):
+def read_region_record(path, tmax=None):
     """`bgc_sources_by_region.dat` -> (time [d], {(species, region): integral over the region [mol s-1]}); None if absent."""
     path = Path(path)
     if not path.is_file():
@@ -41,6 +41,8 @@ def read_region_record(path):
     if not rows:
         return None
     a = np.array(rows)
+    if tmax is not None:
+        a = a[a[:, 0] / 86400.0 <= tmax + 1e-3]
     out = {}
     for i, n in enumerate(names):
         if i and "_source__" in n:
@@ -52,8 +54,8 @@ def read_region_record(path):
 class HillRun:
     """One hillslope run. Arrays are [time, layer, column] unless said otherwise; `days` are the snapshot times."""
 
-    def __init__(self, path):
-        self.run = Run(path)
+    def __init__(self, path, tmax=None):
+        self.run = Run(path, tmax=tmax)
         if not self.run.has_microbes:
             raise RunError(f"{self.run.dir} has no heter_biomass fields: the run was not made with the microbial model, or the "
                            "EcoSIM PK lacks 'visualize ecosim state' = {heter_biomass, autor_biomass}")
@@ -204,9 +206,9 @@ class HillRun:
             return None
         g = self._surf[name if name in self._surf else name + ".0"]
         keys = sorted(g.keys(), key=int)
-        if len(keys) != self.nt:
+        if len(keys) < self.nt:
             return None
-        return np.array([np.array(g[k], dtype=float).sum() for k in keys])
+        return np.array([np.array(g[k], dtype=float).sum() for k in keys[:self.nt]])
 
     # ---- hourly records ---------------------------------------------------------------------------------------------------
     def obs(self):
@@ -218,7 +220,7 @@ class HillRun:
     def region_obs(self):
         """`bgc_sources_by_region.dat`: (time [d], {(species, region): [mol s-1]}), or None."""
         if self._robs is False:
-            self._robs = read_region_record(self.dir / "bgc_sources_by_region.dat")
+            self._robs = read_region_record(self.dir / "bgc_sources_by_region.dat", self.run.tmax)
         return self._robs
 
     def region_species(self):

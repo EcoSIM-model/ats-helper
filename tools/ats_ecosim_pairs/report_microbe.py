@@ -29,6 +29,11 @@ from matplotlib.colors import LinearSegmentedColormap, LogNorm  # noqa: E402
 from . import render  # noqa: E402
 
 M_C, M_N, M_P = 12.011, 14.007, 30.974
+# The coupling (ATSTracerMapMod) turns EcoSIM masses into ATS moles with a molecule weight per species, although EcoSIM's masses are grams of
+# the ELEMENT (C for CO2, CH4, DOC and acetate, N for NH4, NO3, N2O, NH3 and DON): one ATS mole of CO2 is 44.01 g C, of NO3 62 g N, of acetate
+# 59.044 g C. The grams of the element of an ATS amount are therefore mole x these weights, not x the atomic mass.
+MW_CPL = {"CO2": 44.01, "CH4": 16.04, "O2": 32.00, "N2": 28.01, "N2O": 44.01, "H2": 2.016, "Ar": 39.95, "NH3": 17.03, "NH4": 18.04,
+          "NO3": 62.00, "NO2": 46.01, "H1PO4": 96.99, "H2PO4": 97.99, "DOC": 12.011, "DON": 14.007, "DOP": 30.974, "acetate": 59.044}
 MOLAR_WATER = 55500.0            # mol m-3 of liquid water (ATS uses 55508 at 7 C; the difference is under 0.1 %)
 
 SURF, INK, INK2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
@@ -49,13 +54,17 @@ HETER_FG = ["Aerobic bacteria", "Facultative denitrifiers", "Aerobic fungi", "Fe
             "Aerobic N2-fixers", "Anaerobic N2-fixers"]
 AUTOR_FG = ["AOB", "NOB", "Aerobic methanotrophs", "ANME-2d", "Hydrogenotrophic methanogens", "NC10"]
 # dissolved solutes: (ATS species, standalone history field, g of element per mol, label, unit basis)
-SOLUTES = [("DOC", "DOC_vr", M_C, "DOC", "gC"), ("acetate", "acetate_vr", M_C, "Acetate", "gC"),
-           ("NH4", "NH4_vr", M_N, "NH₄⁺", "gN"), ("NO3", "NO3_vr", M_N, "NO₃⁻", "gN"),
+SOLUTES = [("DOC", "DOC_vr", M_C, "DOC", "gC"), ("acetate", "acetate_vr", MW_CPL["acetate"], "Acetate", "gC"),
+           ("NH4", "NH4_vr", MW_CPL["NH4"], "NH₄⁺", "gN"), ("NO3", "NO3_vr", MW_CPL["NO3"], "NO₃⁻", "gN"),
            ("DON", "DON_vr", M_N, "DON", "gN"), ("DOP", "DOP_vr", M_P, "DOP", "gP")]
+# the standalone gives these two per m3 of water (their column inventories, tNH4_col and tNO3_col, are the field x water-filled pore volume x dz);
+# DOC, DON, DOP and acetate are per m3 of soil
+SA_PER_WATER_SOLUTES = {"NH4_vr", "NO3_vr"}
+
 # dissolved gases: concentrations per m3 of water
-GASES = [("CO2", "CO2w_conc_vr", M_C, "CO₂", "gC"), ("O2", "O2w_conc_vr", 32.0, "O₂", "g"),
-         ("CH4", "CH4w_conc_vr", M_C, "CH₄", "gC"), ("N2O", "N2Ow_conc_vr", 28.014, "N₂O", "gN"),
-         ("NH3", "NH3w_conc_vr", M_N, "NH₃", "gN")]
+GASES = [("CO2", "CO2w_conc_vr", MW_CPL["CO2"], "CO₂", "gC"), ("O2", "O2w_conc_vr", 32.0, "O₂", "g"),
+         ("CH4", "CH4w_conc_vr", MW_CPL["CH4"], "CH₄", "gC"), ("N2O", "N2Ow_conc_vr", MW_CPL["N2O"], "N₂O", "gN"),
+         ("NH3", "NH3w_conc_vr", MW_CPL["NH3"], "NH₃", "gN")]
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +161,18 @@ class Pair:
 
     def sa_daily(self, name):
         return self.sa(name)[self.sa_idx]
+
+    def sa_daily_theta(self):
+        """standalone liquid water content [m3 m-3], daily: VSPore_vr is the (constant) porosity, rWatFLP_vr the fraction of it
+        filled by water"""
+        return self.sa_daily("VSPore_vr") * self.sa_daily("rWatFLP_vr")
+
+    def sa_daily_soil(self, name):
+        """a standalone solute concentration per m3 of soil, daily (NH4_vr and NO3_vr are per m3 of water in the history)"""
+        a = self.sa_daily(name)
+        if name in SA_PER_WATER_SOLUTES:
+            a = a * self.sa_daily_theta()
+        return a
 
     def sa_daily_mean(self, name):
         """mean over each day of a column flux, for days 0..ndays-1"""
@@ -341,7 +362,7 @@ def build_one(pair, readme_notes):
     for sp, field, mw, lbl, unit in SOLUTES[:3]:
         if sp in pair.species and pair.sa_has(field):
             inv_a = (pair.ats_conc_soil(sp, mw) * dz).sum(1)
-            inv_s = (pair.sa_daily(field) * dz).sum(1)
+            inv_s = (pair.sa_daily_soil(field) * dz).sum(1)
             items.append((f"{inv_a[0]:.1f} vs {inv_s[0]:.2g}", f"{lbl} column inventory, day 0, ATS vs standalone ({unit} m⁻²)"))
     page.kpis(items[:6])
 
@@ -384,7 +405,7 @@ def build_one(pair, readme_notes):
         axes[0].plot(d0, pair.ats_T[:, L], color=c, label=f"layer {L + 1} ({pair.depth[L]:.2f} m)")
         axes[0].plot(d1, pair.sa_daily("TEMP_vr")[:, L], color=c, ls="--")
         axes[1].plot(d0, pair.ats_theta[:, L], color=c)
-        axes[1].plot(d1, pair.sa_daily("VSPore_vr")[:, L], color=c, ls="--")
+        axes[1].plot(d1, pair.sa_daily_theta()[:, L], color=c, ls="--")
     axes[0].set_ylabel("temperature [°C]")
     axes[1].set_ylabel("water content [m³ m⁻³]")
     for a in axes:
@@ -393,8 +414,8 @@ def build_one(pair, readme_notes):
     axes[0].legend(title="solid: ATS, dashed: standalone", loc="upper left", fontsize=7.5)
     fig.tight_layout()
     page.figure(fig, "temperature and water content", "Temperature (left) and water content (right) of three layers. Solid: ATS; dashed: "
-                "standalone. The standalone's water content is its pore volume (<code>VSPore_vr</code>), a different quantity from the ATS "
-                "liquid fraction where the soil is not saturated.")
+                "standalone. The standalone's water content is its porosity (<code>VSPore_vr</code>) times the water-filled fraction of the pores "
+                "(<code>rWatFLP_vr</code>); ATS: saturation_liquid times porosity.")
 
     # ---- 3 biomass totals
     page.section("biomass", "3 · Microbial biomass",
@@ -427,7 +448,7 @@ def build_one(pair, readme_notes):
     if pair.sources is not None and "CO2" in pair.sources:
         t = pair.sources["t"]
         dayidx = (t[1:] // 86400).astype(int)
-        daily = np.bincount(dayidx, weights=pair.sources["CO2"][1:] * 3600.0 * M_C, minlength=pair.ndays)[: pair.ndays]
+        daily = np.bincount(dayidx, weights=pair.sources["CO2"][1:] * 3600.0 * MW_CPL["CO2"], minlength=pair.ndays)[: pair.ndays]
         axes[1].plot(np.arange(pair.ndays), daily, color=ATS_C, label="ATS, EcoSIM CO₂ source term")
     axes[1].set_ylabel("CO₂-C produced [g C m⁻² d⁻¹]")
     axes[1].legend()
@@ -518,14 +539,14 @@ def build_one(pair, readme_notes):
         for r, (sp, field, mw, lbl, unit) in enumerate(plotted):
             if basis == "soil":
                 a_conc = pair.ats_conc_soil(sp, mw)
-                s_conc = pair.sa_daily(field)
+                s_conc = pair.sa_daily_soil(field)
                 inv_a, inv_s = (a_conc * dz).sum(1), (s_conc * dz).sum(1)
                 u = f"{unit} m⁻³ soil"
             else:
                 a_conc = pair.ats_conc_water(sp, mw)
                 s_conc = pair.sa_daily(field)
                 inv_a = pair.ats_inventory_mol(sp).sum(1) * mw
-                th_s = pair.sa_daily("VSPore_vr")
+                th_s = pair.sa_daily_theta()
                 inv_s = (s_conc * th_s * dz).sum(1)
                 u = f"{unit} m⁻³ water"
             ax = axes[r, 0]
@@ -566,10 +587,10 @@ def build_one(pair, readme_notes):
         for sp, field, mw, lbl, unit in avail:
             if basis == "soil":
                 ia = (pair.ats_conc_soil(sp, mw) * dz).sum(1)
-                is_ = (pair.sa_daily(field) * dz).sum(1)
+                is_ = (pair.sa_daily_soil(field) * dz).sum(1)
             else:
                 ia = pair.ats_inventory_mol(sp).sum(1) * mw
-                is_ = (pair.sa_daily(field) * pair.sa_daily("VSPore_vr") * dz).sum(1)
+                is_ = (pair.sa_daily(field) * pair.sa_daily_theta() * dz).sum(1)
             pick = [0, pair.ndays // 4, pair.ndays // 2, pair.ndays]
             rows.append([f"{lbl} ({unit} m⁻²)"] + [f"{fnum(ia[int(np.argmin(np.abs(d0 - d)))])} / {fnum(is_[d])}" for d in pick])
         page.table(["Inventory, ATS / standalone"] + [f"day {d}" for d in [0, pair.ndays // 4, pair.ndays // 2, pair.ndays]], rows,
@@ -629,7 +650,7 @@ def build_one(pair, readme_notes):
     if hr is not None:
         axes[1].plot(cum_days, np.concatenate([[0.0], np.cumsum(hr * 24)]), color=SA_C, ls="--", label="standalone: heterotrophic respiration")
     if pair.sources is not None and "CO2" in pair.sources:
-        cs = np.concatenate([[0.0], np.cumsum(pair.sources["CO2"][1:] * 3600.0 * M_C)])
+        cs = np.concatenate([[0.0], np.cumsum(pair.sources["CO2"][1:] * 3600.0 * MW_CPL["CO2"])])
         axes[1].plot(np.arange(len(cs)) / 24.0, cs, color=ATS_C, label="ATS: EcoSIM CO₂ source")
     axes[1].set_ylabel("cumulative CO₂-C produced [g C m⁻²]")
     axes[1].legend(fontsize=7.5)
@@ -655,13 +676,13 @@ def build_one(pair, readme_notes):
         rows = []
         text = []
         if pair.sa_has("CO2w_conc_vr"):
-            inv_s = (pair.sa_daily("CO2w_conc_vr") * pair.sa_daily("VSPore_vr") * dz).sum(1)
+            inv_s = (pair.sa_daily("CO2w_conc_vr") * pair.sa_daily_theta() * dz).sum(1)
             gone = co2_sa - (inv_s[-1] - inv_s[0])
             rows.append(["standalone", f"{co2_sa:.1f}", f"{inv_s[-1] - inv_s[0]:+.2f}", f"{gone:.1f}",
                          "respiration minus the change of dissolved CO₂: what left through the surface"])
         if pair.sources is not None and "CO2" in pair.sources and "CO2" in pair.species:
-            cum = np.sum(pair.sources["CO2"][1:] * 3600.0) * M_C
-            dinv = (pair.ats_inventory_mol("CO2").sum(1)[-1] - pair.ats_inventory_mol("CO2").sum(1)[0]) * M_C
+            cum = np.sum(pair.sources["CO2"][1:] * 3600.0) * MW_CPL["CO2"]
+            dinv = (pair.ats_inventory_mol("CO2").sum(1)[-1] - pair.ats_inventory_mol("CO2").sum(1)[0]) * MW_CPL["CO2"]
             rows.insert(0, ["ATS-EcoSIM", f"{cum:.1f}", f"{dinv:+.1f}", f"{cum - dinv:.1f}",
                             "source minus the change of dissolved CO₂: what was carried out of the column by the water"])
             text.append(f"In ATS the column's dissolved CO₂ changed by {dinv:+.1f} g C m⁻² while EcoSIM added {cum:.1f} g C m⁻², so "
