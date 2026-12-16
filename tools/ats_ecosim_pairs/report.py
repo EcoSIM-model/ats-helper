@@ -37,6 +37,8 @@ from . import render
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
+from . import budget  # noqa: E402  (imports this module for its helpers; used by function bodies only)
+
 # set by configure() from the case folder
 PAIRS = META = SUITE_DIR = None
 AXIS_LABEL = "LAI"
@@ -56,7 +58,10 @@ DEFAULT_TOL = {
     "top_cell_rmse":   ("max", 2.0, 5.0, "top soil cell temperature RMSE, year 2 [K]"),
     "skin_rmse":       ("max", 3.0, 6.0, "ATS skin vs standalone top layer temperature RMSE, year 2 [K]"),
 }
-DEFAULT_COLORS = {"deciduous": "#2ca02c", "evergreen": "#1f77b4", "grass": "#d62728", "shrub": "#9467bd"}
+DEFAULT_COLORS = {"deciduous": "#2ca02c", "evergreen": "#1f77b4", "grass": "#d62728", "shrub": "#9467bd",
+                  # plant types of cases/pft_tests_mountain (the test group is the PFT code)
+                  "jpin43": "#08519c", "ndld43": "#74c476", "brom43": "#fb6a4a", "sedg61": "#fdae6b", "gr3s61": "#8c564b",
+                  "mosf43": "#7f7f7f"}
 TOL = dict(DEFAULT_TOL)
 COLORS = dict(DEFAULT_COLORS)
 ATS_C, SA_C = "#1f77b4", "#d95f02"
@@ -115,6 +120,7 @@ def load_ats(test, kind):
         "air": hourly(t, d["air_temperature"] - 273.15),
         "heat": hourly(t, d["Q_e_surf"] * 1e6),        # MW over 1 m2 -> W m-2
     }
+    budget.add_ats(out, run, 1.0)
     # daily snapshots of the soil column: top-cell temperature at t = d days
     out["top_days"], out["top_T"] = None, None
     vis = run / "ats_vis_data.h5"
@@ -134,10 +140,11 @@ def load_sa(test):
     arr, last_precip = {}, 0.0
     names = ("QTransp_col", "QVegEvap_col", "EVAPGrnd_col", "SNOWPACK_col", "SNOWDENS_col", "AIR_TEMP_col",
              "HeatFlx2Grnd_col", "TEMP_vr", "tPRECIP_col")
+    optional = budget.SA_EXTRA + ("ECO_LAI_col",)       # the series of the budget figures and the LAI; older histories may lack them
     for fn in sorted((PAIRS / test / "standalone").glob("*.ecosim.h0.*.nc")):
         d = netCDF4.Dataset(fn)
         d.set_auto_mask(False)
-        for k in names:
+        for k in names + optional:
             if k not in d.variables:                 # for example the transpiration of a run without plants
                 continue
             v = np.asarray(d[k][...], dtype=float)
@@ -155,12 +162,14 @@ def load_sa(test):
             a[k] = np.zeros(HOURS)
     dens = a["SNOWDENS_col"]
     depth = np.where((dens > 0) & (dens < 1000), a["SNOWPACK_col"] / np.where(dens > 0, dens, 1), 0.0)
-    return {
+    out = {
         "transp": a["QTransp_col"], "canopy": a["QVegEvap_col"], "ground_vapor": a["EVAPGrnd_col"],
         "snow_depth": np.where(a["SNOWPACK_col"] > 0, depth, 0.0), "air": a["AIR_TEMP_col"],
         "top": a["TEMP_vr"], "heat": a["HeatFlx2Grnd_col"] * 1e6 / 3600.0,       # MJ m-2 h-1 -> W m-2
-        "precip_total": last_precip,
+        "precip_total": last_precip, "lai": a.get("ECO_LAI_col"),
     }
+    budget.add_sa(out, a)
+    return out
 
 
 def ats_health(test, kind):
@@ -257,6 +266,17 @@ def grade(value, kind, green, amber):
     return "green" if err <= green else ("amber" if err <= amber else "red")
 
 
+def prescribed_lai(meta, ndays):
+    """daily LAI given to both models: the constant, or the 12 monthly values as EcoSIM interpolates them (as the ATS table has them)"""
+    monthly = meta.get("lai_monthly")
+    if monthly is None:
+        return np.full(ndays, float(meta["lai"]))
+    if np.ndim(monthly) == 2:                                   # a hillslope: one row per column, the caller picks the column
+        return np.full(ndays, np.nan)
+    from .hillslope import daily_phenology
+    return np.asarray(daily_phenology(monthly, ndays), float)
+
+
 def compute(test, ats, sa, shifts, kind):
     fs, ss = shifts["flux"], shifts["state"]
     A = {k: aligned(ats[k], fs) for k in ("transp", "canopy", "snow_vapor", "heat")}
@@ -316,7 +336,10 @@ def compute(test, ats, sa, shifts, kind):
         snow = f["precipitation snow [m SWE s^-1]"][:HOURS]
     m["precip_forcing_mm"] = float(np.sum((rain + snow) * 1000 * 3600))
     m["precip_sa_mm"] = float(sa["precip_total"])
+    m["_forcing"] = {"snow": snow * 1000 * 3600, "rain": rain * 1000 * 3600}      # mm per hour, record j = hour j
     m["_series"] = (A, sa)
+    m["lai_monthly"] = META[test].get("lai_monthly")             # None for a constant LAI
+    m["_lai_prescribed"] = prescribed_lai(META[test], NDAYS)
     # grades
     m["grades"] = {k: grade(m.get(k), TOL[k][0], TOL[k][1], TOL[k][2]) for k in TOL}
     return m
@@ -349,7 +372,15 @@ def figure_timeseries(m, label):
     A, sa = m["_series"]
     days = np.arange(NDAYS) + 0.5
     hdays = (np.arange(HOURS) + 1) / 24.0
-    fig, ax = plt.subplots(6, 1, figsize=(12, 15), sharex=True)
+    fig, ax = plt.subplots(7, 1, figsize=(12, 17.5), sharex=True)
+    lai = ax[0]
+    lai.plot(days, m["_lai_prescribed"], color=ATS_C, lw=1.6, label="prescribed (ATS input; the standalone's monthly values interpolated)")
+    if sa.get("lai") is not None:
+        lai.plot(days, daily_mean(sa["lai"]), color=SA_C, lw=1.2, ls="--", label="standalone ECO_LAI_col")
+    lai.set_ylabel("LAI [m² m⁻²]")
+    lai.set_ylim(bottom=0)
+    lai.legend(loc="upper right", fontsize=8)
+    ax = ax[1:]
     ax[0].plot(days, daily_sum(A["transp"]), color=ATS_C, lw=1, label="ATS")
     ax[0].plot(days, daily_sum(sa["transp"]), color=SA_C, lw=1, ls="--", label="standalone")
     ax[0].set_ylabel("Transpiration [mm/d]")
@@ -375,7 +406,7 @@ def figure_timeseries(m, label):
     ax[5].set_ylabel("Cumulative transpiration [mm]")
     ax[5].set_xlabel("Day of simulation")
     ax[0].legend(loc="lower left", fontsize=9, ncol=2)
-    for a in ax:
+    for a in list(ax) + [lai]:
         a.grid(alpha=0.25)
         a.axvline(365, color="0.8", lw=0.8)
     fig.suptitle(label, y=0.995, fontsize=13)
@@ -419,32 +450,49 @@ def figure_diagnostics(m):
 
 
 def figure_overview(results):
-    fig, ax = plt.subplots(2, 3, figsize=(16, 8.5))
-    spec = [("transp_total", "Transpiration, total [mm]"), ("canopy_total", "Canopy evaporation, total [mm]"),
-            ("melt", "First-season melt-out [day]"), ("transp_corr", "Transpiration daily correlation [-]"),
-            ("snow_peak", "Peak snow depth [m]"), ("skin_bias", "Skin (ATS) minus top layer (SA) temperature, year 2 [K]")]
-    for a, (key, title) in zip(ax.ravel(), spec):
+    """each quantity against the mean LAI of the test; a time-varying LAI is plotted at its mean, with a filled marker"""
+    fig, ax = plt.subplots(2, 3, figsize=(16, 9))
+    spec = [("transp_total", "Transpiration, total [mm]", "total over 729 days [mm]\n(negative = water lost to the air)"),
+            ("canopy_total", "Canopy evaporation, total [mm]", "total over 729 days [mm]\n(negative = water lost to the air)"),
+            ("melt", "First-season melt-out [day]", "day of simulation"),
+            ("transp_corr", "Transpiration daily correlation [-]", "correlation coefficient r [-]"),
+            ("snow_peak", "Peak snow depth [m]", "peak snow depth [m]"),
+            ("skin_bias", "Skin (ATS) minus top layer (SA) temperature, year 2 [K]", "temperature difference [K]")]
+    for a, (key, title, ylabel) in zip(ax.ravel(), spec):
         for veg in COLORS:
             rs = sorted((r for r in results if r["veg"] == veg), key=lambda r: r["lai"])
             if not rs:
                 continue
-            x = [r["lai"] for r in rs]
             get = lambda r, side: {
                 "transp_total": r[f"transp_total_{side}"], "canopy_total": r[f"canopy_total_{side}"],
                 "melt": (r[f"snow_seasons_{side}"][0]["melt_out_day"] if r[f"snow_seasons_{side}"] else np.nan),
                 "snow_peak": r[f"snow_peak_{side}"], "transp_corr": r["transp_corr"], "skin_bias": r["skin_bias"],
             }[key]
-            if key in ("transp_corr", "skin_bias"):
-                a.plot(x, [get(r, "ats") for r in rs], "o-", color=COLORS[veg], label=veg)
-            else:
-                a.plot(x, [get(r, "ats") for r in rs], "o-", color=COLORS[veg], label=f"{veg} ATS")
-                a.plot(x, [get(r, "sa") for r in rs], "s--", color=COLORS[veg], alpha=0.7, mfc="none")
+            sides = (("ats",),) if key in ("transp_corr", "skin_bias") else (("ats",), ("sa",))
+            for (side,) in sides:
+                for varying, marker in ((False, "o" if side == "ats" else "s"), (True, "D" if side == "ats" else "X")):
+                    sel = [r for r in rs if bool(r.get("lai_monthly")) == varying]
+                    if not sel:
+                        continue
+                    x, y = [r["lai"] for r in sel], [get(r, side) for r in sel]
+                    kw = dict(color=COLORS[veg], marker=marker, ms=6 if varying else 5)
+                    if side == "sa":
+                        kw.update(alpha=0.75, mfc="none")
+                    # constant-LAI tests of a plant type are joined, a time-varying one is a single point
+                    a.plot(x, y, ls=("" if varying else ("-" if side == "ats" else "--")), **kw)
         a.set_title(title, fontsize=10)
-        a.set_xlabel(AXIS_LABEL)
+        a.set_xlabel("mean LAI of the test [m² m⁻²]\n(constant value, or mean of the monthly series)", fontsize=9)
+        a.set_ylabel(ylabel, fontsize=9)
         a.grid(alpha=0.25)
-    ax[0, 0].legend(fontsize=7, ncol=2)
-    fig.text(0.5, 0.005, "solid = ATS, dashed open squares = standalone", ha="center", fontsize=9)
-    fig.tight_layout()
+    from matplotlib.lines import Line2D
+    handles = [Line2D([], [], color=c, marker="o", ls="-", label=v) for v, c in COLORS.items()
+               if any(r["veg"] == v for r in results)]
+    handles += [Line2D([], [], color="0.3", marker="o", ls="-", label="ATS, constant LAI"),
+                Line2D([], [], color="0.3", marker="s", ls="--", mfc="none", label="standalone, constant LAI"),
+                Line2D([], [], color="0.3", marker="D", ls="", label="ATS, time-varying LAI (at its mean)"),
+                Line2D([], [], color="0.3", marker="X", ls="", mfc="none", label="standalone, time-varying LAI")]
+    fig.legend(handles=handles, loc="lower center", ncol=min(len(handles), 7), fontsize=8, frameon=False)
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
     return fig
 
 
@@ -492,8 +540,7 @@ def render_html(results, kind, shifts, overview_b64, notes, out):
          "the top soil layer here, since there is no litter), so the &ldquo;surface temperature&rdquo; comparison is ATS skin against the standalone "
          "top soil layer, with the ATS top soil cell (daily snapshots) as the like-for-like check. Temperature agreement is graded on year 2: in the first "
          "winter ATS's surface and top soil cell stay several kelvin colder than the standalone, which comes from the initial condition (ATS starts the whole "
-         "column at 260 K), and the two converge after the first snowmelt. Standalone ground evaporation includes soil "
-         "evaporation, which the ATS observations do not provide, so it is not compared.</div>",
+         "column at 260 K), and the two converge after the first snowmelt.</div>", budget.NOTE_HTML,
          "<h2>Summary</h2>",
          "<table><tr><th class='l'>test</th><th>transp. ATS [mm]</th><th>SA [mm]</th><th>ratio</th><th>daily r</th>"
          "<th>canopy evap ratio</th><th>daily r</th><th>peak snow ATS/SA [m]</th><th>ratio</th><th>melt-out ATS / SA [d]</th>"
@@ -509,6 +556,21 @@ def render_html(results, kind, shifts, overview_b64, notes, out):
                  f"{cell(r, 'skin_rmse')}{cell(r, 'top_cell_rmse')}<td>{fmt(hth.get('min_dt_s'), '.0f')}</td>"
                  f"<td>{hth.get('energy_warnings', 0) + hth.get('flow_warnings', 0)}</td></tr>")
     h.append("</table>")
+    if any(r.get("budget") for r in results):
+        h.append("<h3>Evapotranspiration and snow budget</h3><table><tr><th class='l'>test</th><th>ET ATS [mm]</th><th>SA [mm]</th>"
+                 "<th>ratio</th><th>daily r</th><th>canopy snow peak ATS / SA [mm]</th><th>ground SWE peak ATS / SA [mm]</th>"
+                 "<th>melt + outflow ATS / SA [mm]</th><th>cold-hour closure error ATS / SA [% of snowfall]</th></tr>")
+        for r in results:
+            b = r.get("budget")
+            if not b:
+                continue
+            h.append(f"<tr><td class='l'><a href='#{r['test']}'>{r['test']}</a></td><td>{fmt(b['ats']['et_total_mm'], '.0f')}</td>"
+                     f"<td>{fmt(b['sa']['et_total_mm'], '.0f')}</td><td>{fmt(b['et_ratio'])}</td><td>{fmt(b['et_corr_daily'])}</td>"
+                     f"<td>{fmt(b['ats']['canopy_snow_peak_mm'], '.1f')} / {fmt(b['sa']['canopy_snow_peak_mm'], '.1f')}</td>"
+                     f"<td>{fmt(b['ats']['ground_swe_peak_mm'], '.0f')} / {fmt(b['sa']['ground_swe_peak_mm'], '.0f')}</td>"
+                     f"<td>{fmt(b['ats']['melt_and_outflow_mm'], '.0f')} / {fmt(b['sa']['melt_and_outflow_mm'], '.0f')}</td>"
+                     f"<td>{fmt(100 * b['ats']['cold_residual_fraction'], '+.1f')} / {fmt(100 * b['sa']['cold_residual_fraction'], '+.1f')}</td></tr>")
+        h.append("</table>")
     h.append("<h2>Across tests</h2><p>Totals, snow timing and agreement against LAI, per vegetation type.</p>"
              f"<img src='data:image/png;base64,{overview_b64}'>")
     h.append("<h2>Differences in setup between the two sides</h2>" + notes)
@@ -517,6 +579,10 @@ def render_html(results, kind, shifts, overview_b64, notes, out):
         hth = r["health"]
         h.append(f"<h3 id='{r['test']}'>{r['test']} &nbsp;<small>({r['veg']}, LAI {r['lai']:g})</small></h3>")
         h.append(f"<img src='data:image/png;base64,{r['fig_ts']}'><img src='data:image/png;base64,{r['fig_diag']}'>")
+        if r.get("fig_et"):
+            h.append("<h4>Evapotranspiration, canopy snow and the snow budget</h4>")
+            h.append(f"<img src='data:image/png;base64,{r['fig_et']}'><img src='data:image/png;base64,{r['fig_canopy_snow']}'>"
+                     f"<img src='data:image/png;base64,{r['fig_snow_budget']}'>")
         rows = [
             ("Transpiration total [mm]", f"{fmt(r['transp_total_ats'], '.1f')} / {fmt(r['transp_total_sa'], '.1f')}", f"ratio {fmt(r['transp_ratio'])}, daily r {fmt(r['transp_corr'])}, hourly r {fmt(r['transp_corr_hourly'])}, daily RMSE {fmt(r['transp_rmse_daily'], '.3f')} mm/d"),
             ("Canopy evaporation total [mm]", f"{fmt(r['canopy_total_ats'], '.1f')} / {fmt(r['canopy_total_sa'], '.1f')}", f"ratio {fmt(r['canopy_ratio'])}, daily r {fmt(r['canopy_corr'])}, hourly r {fmt(r['canopy_corr_hourly'])}"),
@@ -531,7 +597,7 @@ def render_html(results, kind, shifts, overview_b64, notes, out):
             ("Precipitation, forcing vs standalone [mm]", f"{fmt(r['precip_forcing_mm'], '.0f')} / {fmt(r['precip_sa_mm'], '.0f')}", "forcing total over 729 d vs the standalone's cumulative precipitation"),
             ("ATS run health", f"{hth.get('steps')} steps, min dt {fmt(hth.get('min_dt_s'), '.0f')} s, wall {hth.get('wall_s')} s",
              f"inadmissible-iterate warnings: energy {hth.get('energy_warnings')}, flow {hth.get('flow_warnings')}; solver FAIL {hth.get('solver_fail')}; EcoSIM abort {hth.get('ecosim_abort')}"),
-        ]
+        ] + budget.html_rows(r)
         h.append("<table><tr><th class='l'>diagnostic</th><th class='l'>ATS / standalone</th><th class='l'>detail</th></tr>" +
                  "".join(f"<tr><td class='l'>{html.escape(a)}</td><td class='l'>{html.escape(b)}</td><td class='l'>{html.escape(c)}</td></tr>" for a, b, c in rows) + "</table>")
     h.append("<h2>Grading thresholds</h2><table><tr><th class='l'>quantity</th><th>green</th><th>amber</th></tr>")
@@ -592,7 +658,10 @@ def build_report(m, ats_kind="matched", only=None, out=None, check=False):
     tests = []
     for t in (t for t in m.tests(only, baseline=False, kind="xml") if t.name in META):
         ats_dir = PAIRS / t.name / "ats" if ats_kind == "matched" else SUITE_DIR / t.name
-        if (ats_dir / "surf_prop.dat").is_file() and list((PAIRS / t.name / "standalone").glob("*.ecosim.h0.*.nc")):
+        status = PAIRS / t.name / "standalone" / "status.txt"
+        if status.is_file() and not status.read_text().startswith("PASSED"):
+            print(f"skipping {t.name}: the standalone run did not finish ({status.read_text().strip()[:120]})")
+        elif (ats_dir / "surf_prop.dat").is_file() and list((PAIRS / t.name / "standalone").glob("*.ecosim.h0.*.nc")):
             tests.append((t.name, t.group, float(t.axis[1])))
         else:
             print(f"skipping {t.name}: missing ATS or standalone output")
@@ -610,10 +679,16 @@ def build_report(m, ats_kind="matched", only=None, out=None, check=False):
     for name, veg, lai in tests:
         ats, sa = data[name]
         r = compute(name, ats, sa, shifts, ats_kind)
+        budget.attach(r, ats, sa, shifts)
         r.update(veg=veg, lai=lai, health=ats_health(name, ats_kind))
         label = f"{name} - ATS ({'matched variant' if ats_kind == 'matched' else 'suite run'}) vs standalone EcoSIM"
         r["fig_ts"] = png(figure_timeseries(r, label), out / "figures" / f"{name}_timeseries.png")
         r["fig_diag"] = png(figure_diagnostics(r), out / "figures" / f"{name}_diagnostics.png")
+        if r["budget"]:
+            r["fig_et"] = png(budget.figure_et(r, f"{name} - evapotranspiration"), out / "figures" / f"{name}_et.png")
+            r["fig_canopy_snow"] = png(budget.figure_canopy_snow(r, f"{name} - canopy snow"), out / "figures" / f"{name}_canopy_snow.png")
+            r["fig_snow_budget"] = png(budget.figure_snow_budget(r, f"{name} - snow budget: snowfall against canopy snow + ground snow"),
+                                       out / "figures" / f"{name}_snow_budget.png")
         results.append(r)
         print(f"  {name}: transp ratio {r['transp_ratio']:.2f} (r {r['transp_corr']:.2f}), snow peak ratio {r['snow_peak_ratio']:.2f}, "
               f"skin RMSE {r['skin_rmse']:.1f} K, grades {sorted(set(r['grades'].values()))}")

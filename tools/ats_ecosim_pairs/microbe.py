@@ -29,7 +29,7 @@ import h5py
 import netCDF4
 import numpy as np
 
-from . import pairs, render, xmledit
+from . import litter, pairs, render, xmledit
 from .case import CaseError
 from .xmledit import array_values, param, parse_xml, plist
 
@@ -60,9 +60,9 @@ MICROBE_OPTIONS = {
 }
 # What differs between the builds the pairs can target, read from their source trees (--ecosim-src, --ats-src: they must
 # be the ones the executables were built from) or forced with --build fork|merged.
-FORK_BUILD = dict(name="fork", sp_phenol_input=False, xradh_factor=0.0036, acetate_field="acetate_vr",
+FORK_BUILD = dict(name="fork", sp_phenol_input=False, lsp_microbes=False, xradh_factor=0.0036, acetate_field="acetate_vr",
                   semi_implicit=False, n_heter=None, min_layers=0, soil_props=False)
-MERGED_BUILD = dict(name="merged", sp_phenol_input=False, xradh_factor=1.0, acetate_field="Acetate_vr",
+MERGED_BUILD = dict(name="merged", sp_phenol_input=False, lsp_microbes=False, xradh_factor=1.0, acetate_field="Acetate_vr",
                     semi_implicit=True, n_heter=8, min_layers=5, soil_props=False)
 # The exchange capacities of a soil_props build are fixed in EcoSIM (ATSUtils/SharedDataMod.F90: soil_aec, soil_cec), not PK
 # parameters, so the standalone's grid gets the same values [meq 100g-1]; a negative CEC is estimated from the organic carbon
@@ -90,6 +90,9 @@ def detect_build(ecosim, ats_src=None, mode="auto"):
     # it; its driver (EcoSIMAPI.F90) turns the microbial model off in that mode, so a microbe pair stays plant-free.
     driver = _text(Path(ecosim) / "drivers" / "ecosim" / "EcoSIMAPI.F90")
     sp_turns_microbes_off = re.search(r"if\(ldo_sp_mode\)then(?:(?!endif).){0,400}?microbial_model\s*=\s*\.false\.", driver, re.S)
+    b["lsp_microbes"] = "lsp_microbes" in driver          # an opt-in namelist flag keeps the microbial model on with plants
+    if b["lsp_microbes"]:
+        sp_turns_microbes_off = None
     if (f90 / "IOutils" / "Read4SatePhenolMod.F90").is_file() and not sp_turns_microbes_off:
         b["sp_phenol_input"] = True
     if "3600.e-6" in _text(f90 / "IOutils" / "ClimReadMod.F90").split("RadLWClm(JJ,II)=")[-1][:80]:
@@ -291,15 +294,23 @@ def read_input(xml_path, case_root, data_dirs=()):
                       "bc": maybe(lambda: [q.get("name") for q in plist(tr, "boundary conditions")]) or []}
     if p["n_components"] != len(names):
         raise CaseError(f"{xml_path.name}: {p['n_components']} mole fraction components but {len(names)} transported species")
-    # vegetation (prescribed phenology): constant LAI, SAI and PFT row
+    # vegetation (prescribed phenology): LAI (constant, or a table of monthly values: see litter.py), SAI and PFT row
+    p["litter_mode"], p["litter_carbon"] = litter.read_litter(eco)
+    p["litter_series"] = any(c.get("name") == "litter mode" for c in eco)
+    p["lai_monthly"] = None
     if p["prescribed"]:
-        p["lai"] = maybe(lambda: float(P.constant_value(plist(ev, "surface-LAI")).get("value")))
+        table = maybe(lambda: litter.read_lai_table(ev, xml_dir))
+        if table is not None:
+            p["lai_monthly"] = table[0]
+            p["lai"] = float(np.mean(table[0]))
+        else:
+            p["lai"] = maybe(lambda: float(P.constant_value(plist(ev, "surface-LAI")).get("value")))
         p["sai"] = maybe(lambda: float(P.constant_value(plist(ev, "surface-SAI")).get("value")))
         p["vegetation_type"] = maybe(lambda: int(float(P.constant_value(plist(ev, "surface-vegetation_type")).get("value"))))
         npft = maybe(lambda: int(param(eco, "number of pfts").get("value")))
         if None in (p["lai"], p["sai"], p["vegetation_type"]) or npft not in (None, 1):
-            raise CaseError(f"{xml_path.name}: prescribed phenology needs constant surface-LAI, surface-SAI and "
-                            "surface-vegetation_type evaluators and one PFT")
+            raise CaseError(f"{xml_path.name}: prescribed phenology needs a constant or tabular surface-LAI, a constant "
+                            "surface-SAI and surface-vegetation_type evaluators and one PFT")
     # forcing: constant, or a table ATS interpolates (linear unless the table says otherwise)
     forcing = {}
     for key, name in (("air_temperature", "surface-air_temperature"), ("shortwave", "surface-incoming_shortwave_radiation"),
@@ -347,7 +358,7 @@ def plan(xml_path, case_root, cfg, ecosim):
         raise CaseError(f"GHG file not found: {ghg}")
     if p["ndays"] != int(p["ndays"]):
         raise CaseError(f"{Path(xml_path).name}: the run is {p['ndays']:g} days; the pair needs a whole number of days")
-    build = {k: cfg[k] for k in ("name", "sp_phenol_input", "xradh_factor", "acetate_field", "semi_implicit", "n_heter",
+    build = {k: cfg[k] for k in ("name", "sp_phenol_input", "lsp_microbes", "xradh_factor", "acetate_field", "semi_implicit", "n_heter",
                                  "min_layers", "soil_props") if k in cfg}
     # The merged standalone stops on its energy conservation check when it starts mid-year (verified: the same box
     # passes from 1 January), and the forcing of the inputs starts on 1 January: both models start on day 0 there.
@@ -389,7 +400,8 @@ def plan(xml_path, case_root, cfg, ecosim):
         code, group = names[row - 1], pairs.PFT_GROUPS.get(names[row - 1], names[row - 1])
         given = cfg.get("populations", {}).get(group) or cfg.get("populations", {}).get(code)
         population = given if given is not None else pairs.POPULATIONS.get(group, pairs.ASSUMED_POPULATION)
-        veg = dict(code=code, row=row, group=group, lai=p["lai"], sai=p["sai"], height=float(heights[row - 1]),
+        veg = dict(code=code, row=row, group=group, lai=p["lai"], lai_monthly=p["lai_monthly"], sai=p["sai"],
+                   height=float(heights[row - 1]),
                    population=float(population), assumed=given is None and group not in pairs.POPULATIONS)
     nyears = math.ceil((p["start_doy"] + p["ndays"]) / DAYS_PER_YEAR)
     years = [p["start_year"] + i for i in range(nyears)]
@@ -489,8 +501,7 @@ def write_grid(path, pl, cfg, template):
             name = f"RS{el}{tag}L"
             if name in d.variables:
                 d[name][...] = layers(frac * vals * soil_mass)
-    for name in ("RSCf", "RSNf", "RSPf", "RSCw", "RSNw", "RSPw", "RSCm", "RSNm", "RSPm"):   # no surface litter
-        d[name][...] = 0.0
+    litter.set_grid_litter(d, p["litter_mode"], p["litter_carbon"])     # surface litter: none, or the coupled start-up's seed
     # inorganic nutrients: the seed is the ATS initial mole fractions converted to soil concentrations
     nh4 = sum(mole_fraction_to_soil_conc(p, s, sp, ATOMIC_MASS["N"]) for sp in ("NH4",))
     no3 = sum(mole_fraction_to_soil_conc(p, s, sp, ATOMIC_MASS["N"]) for sp in ("NO3",))
@@ -607,6 +618,7 @@ ldo_sp_mode     = {plants}
 disp_planttrait = .true.
 plant_model     = {plants}
 microbial_model = .true.
+{lsp_microbes}
 soichem_model   = .false.
 
 start_date   = '{year0}{month:02d}{day:02d}000000'
@@ -662,6 +674,8 @@ def write_namelist(path, pl, pft_name, ghg_name, history):
     Path(path).write_text(NAMELIST.format(
         name=p["name"], pft=pft_name, ghg=ghg_name, co2_ppm=p["atmosphere"].get("CO2", 4.15e-4) * 1e6,
         phenology_file="sp_phenol_in       = '../sp_phenol.nc'" if plants else "! no sp_phenol_in: no plants",
+        lsp_microbes="lsp_microbes    = .true.    ! keep the microbial model on with prescribed phenology"
+        if plants and pl["build"].get("lsp_microbes") else "",
         plants=".true." if plants else ".false.", year0=pl["years"][0], year1=pl["years"][-1], month=month, day=day,
         history=",".join(f"'{h}'" for h in history), nhours=int(p["ndays"]) * 24,
         ndays=int(p["ndays"]) + p["start_doy"]))          # the standalone counts days from 1 January of the start year
@@ -793,9 +807,13 @@ def write_pair(case, pl, cfg, ecosim, ats_src=None):
     write_climate(pair / "clim.nc", pl, ecosim / cfg["climate_template"], p["ndays"], cfg["xradh_factor"])
     veg = pl["veg"]
     if veg:
-        pairs.write_sp_phenol(pair / "sp_phenol.nc", veg["code"], veg["lai"], veg["sai"], veg["height"],
+        pairs.write_sp_phenol(pair / "sp_phenol.nc", veg["code"],
+                              veg["lai_monthly"] if veg["lai_monthly"] is not None else veg["lai"], veg["sai"], veg["height"],
                               veg["population"], pl["years"][0])
     history = [cfg.get("acetate_field", "acetate_vr") if h == "acetate_vr" else h for h in cfg["history_fields"]]
+    if p["litter_series"]:                                   # the litter series reports the physics and the litter as well
+        history += [h for h in litter.HISTORY_PHYSICS + litter.HISTORY_LITTER + litter.HISTORY_LITTER_MICROBES
+                    if h not in history]
     write_namelist(pair / "standalone.namelist", pl, pft_name, ghg_name, history)
     mesh = None
     if pl["regraded"]:
@@ -821,6 +839,8 @@ def write_pair(case, pl, cfg, ecosim, ats_src=None):
         thermal_neutral=not p["surface_energy_coupled"], phenology_dropped=bool(p.get("phenology_dropped")),
         input_lai=p.get("lai"), input_sai=p.get("sai"), input_vegetation_type=p.get("vegetation_type"),
         input_layers=p.get("input_ncells", p["ncells"]),
+        litter_mode=p["litter_mode"], litter_carbon=p["litter_carbon"],
+        lai_monthly=[float(x) for x in veg["lai_monthly"]] if veg and veg["lai_monthly"] is not None else None,
     )
     (pair / "pair.json").write_text(json.dumps(meta, indent=1) + "\n")
     return pair

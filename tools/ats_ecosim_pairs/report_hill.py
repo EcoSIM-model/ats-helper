@@ -21,6 +21,7 @@ import h5py
 import netCDF4
 import numpy as np
 
+from . import budget
 from . import report as R
 from . import render
 
@@ -67,6 +68,7 @@ def load_ats(run, meta):
             "heat": R.hourly(t, d["Q_e_surf" + k] * 1e6 / area[c]),          # MW over the cell -> W per m2 of the cell, as EcoSIM
             "top_days": None, "top_T": None, "deep_T": None,
         })
+        budget.add_ats(out[c], run, area[c], k)
     vis = run / "ats_vis_data.h5"
     if vis.is_file():
         with h5py.File(vis, "r") as f:
@@ -87,11 +89,12 @@ def load_sa(run, meta):
     ncol, hours = meta["columns"], R.HOURS
     names = ("QTransp_col", "QVegEvap_col", "EVAPGrnd_col", "SNOWPACK_col", "SNOWDENS_col", "AIR_TEMP_col",
              "HeatFlx2Grnd_col", "TEMP_vr", "tPRECIP_col")
+    optional = budget.SA_EXTRA + ("ECO_LAI_col",)
     arr, last_precip = {}, np.zeros(ncol)
     for fn in sorted(run.glob("*.ecosim.h0.*.nc")):
         d = netCDF4.Dataset(fn)
         d.set_auto_mask(False)
-        for k in names:
+        for k in names + optional:
             if k not in d.variables:
                 continue
             v = np.asarray(d[k][...], dtype=float)
@@ -111,7 +114,9 @@ def load_sa(run, meta):
             "snow_depth": np.where(a["SNOWPACK_col"][:, c] > 0, depth, 0.0), "air": a["AIR_TEMP_col"][:, c],
             "top": a["TEMP_vr"][:, 0, c], "deep": a["TEMP_vr"][:, min(DEEP_LAYER, meta["layers"] - 1), c],
             "heat": a["HeatFlx2Grnd_col"][:, c] * 1e6 / 3600.0, "precip_total": float(last_precip[c]),
+            "lai": a["ECO_LAI_col"][:, c] if "ECO_LAI_col" in a else None,
         })
+        budget.add_sa(out[c], a, c)
     return out
 
 
@@ -121,7 +126,12 @@ def compare(name, meta, ats, sa, shifts):
     res = []
     for c in range(meta["columns"]):
         m = R.compute(name, ats[c], sa[c], shifts, "matched")
+        budget.attach(m, ats[c], sa[c], shifts)
         m["column"] = c + 1
+        monthly = meta["lai_monthly"][c] if np.ndim(meta.get("lai_monthly")) == 2 else None
+        m["lai_monthly"] = monthly
+        m["_lai_prescribed"] = R.prescribed_lai({"lai": float(np.mean(monthly)) if monthly is not None else meta["lai"],
+                                                "lai_monthly": monthly}, R.NDAYS)
         m["pft"], m["slope_deg"], m["width"] = meta["pft"][c], meta["slope_deg"][c], meta["width"]
         m["deep_cell_rmse"] = m["deep_cell_bias"] = float("nan")
         if ats[c]["deep_T"] is not None:
@@ -199,6 +209,67 @@ def figure_snow(meta, results, shifts):
     return panels(meta, "Snow depth [m]", draw, "m")
 
 
+def figure_lai(meta, results):
+    def draw(ax, c):
+        r = results[c]
+        days = np.arange(R.NDAYS) + 0.5
+        ax.plot(days, r["_lai_prescribed"], color=ATS_C, lw=1.5, label="prescribed (ATS input)")
+        sa_lai = r["_series"][1].get("lai")
+        if sa_lai is not None:
+            ax.plot(days, R.daily_mean(sa_lai), color=SA_C, lw=1, ls="--", label="standalone ECO_LAI_col")
+        ax.set_ylim(bottom=0)
+        if c == 0:
+            ax.legend(fontsize=7)
+    return panels(meta, "Leaf area index [m² m⁻²]", draw, "LAI [m² m⁻²]")
+
+
+def figure_et(meta, results):
+    def draw(ax, c):
+        bud = results[c]["_budget"]
+        if bud is None:
+            return
+        budget.draw_et_cumulative(ax, bud)
+        if c == 0:
+            ax.legend(fontsize=7)
+    return panels(meta, "Cumulative evapotranspiration (transpiration + canopy + soil + litter + snow vapor) [mm]", draw, "mm")
+
+
+def figure_canopy_snow(meta, results):
+    def draw(ax, c):
+        bud = results[c]["_budget"]
+        if bud is None:
+            return
+        budget.draw_canopy_snow(ax, bud, daily_max=True)
+        if c == 0:
+            ax.plot([], [], color=ATS_C, label="ATS")
+            ax.plot([], [], color=SA_C, ls="--", label="standalone")
+            ax.legend(fontsize=7)
+    return panels(meta, "Canopy snow, daily maximum [mm SWE]", draw, "mm")
+
+
+def figure_snow_budget(meta, results):
+    def draw(ax, c):
+        bud = results[c]["_budget"]
+        if bud is None:
+            return
+        days = (np.arange(R.HOURS) + 1) / 24.0
+        for side, ls in (("ats", "-"), ("sa", "--")):
+            s_ = bud[side]
+            ax.plot(days, s_["cum_snowfall"], color="#bdbdbd", ls="-" if side == "ats" else (0, (1, 1)), lw=6 if side == "ats" else 3.5)
+            ax.plot(days, s_["store"] + s_["cum_vapor"] + s_["cum_resid"], color="k", ls=(0, (5, 3)), lw=0.9)
+            ax.plot(days, s_["store"], color="#1f77b4", ls=ls, lw=0.9)
+            ax.plot(days, s_["cum_vapor"], color="#9467bd", ls=ls, lw=0.9)
+            ax.plot(days, s_["cum_resid"], color="#d62728", ls=ls, lw=0.9)
+        if c == 0:
+            for lab, color in (("snowfall (cumulative, gray band)", "#bdbdbd"), ("sum of the three below (black dashes)", "k"),
+                               ("canopy snow + ground SWE", "#1f77b4"),
+                               ("snow vapor loss (cum.)", "#9467bd"), ("implied melt + outflow (cum.)", "#d62728")):
+                ax.plot([], [], color=color, label=lab)
+            ax.plot([], [], color="0.4", label="ATS solid, standalone dashed")
+            ax.legend(fontsize=6, loc="upper left")
+    return panels(meta, "Snow budget: snowfall = storage + vapor loss + implied melt and outflow (all in mm)", draw, "mm")
+
+
 def figure_temperature(meta, results, ats, sa):
     def draw(ax, c):
         A, S = results[c]["_series"]
@@ -249,6 +320,7 @@ def page(name, meta, results, shifts, health, figs, out):
          "the vis file. Lateral flow differs between the models (see pairs/README.md of the case), so columns that receive or lose water "
          "(the downslope ones) are expected to disagree more than the upslope ones.</div>",
          "<h2>Layout</h2>", f"<img src='data:image/png;base64,{figs['layout']}'>",
+         "<h2>Leaf area index of each column</h2>", f"<img src='data:image/png;base64,{figs['lai']}'>",
          "<h2>Summary by column</h2>",
          "<table><tr><th>column</th><th class='l'>PFT</th><th>slope [°]</th><th>transp. ATS [mm]</th><th>SA [mm]</th><th>ratio</th>"
          "<th>daily r</th><th>canopy ratio</th><th>peak snow ATS / SA [m]</th><th>snow ratio</th><th>melt-out ATS / SA [d]</th>"
@@ -265,6 +337,39 @@ def page(name, meta, results, shifts, health, figs, out):
     h.append(f"<img src='data:image/png;base64,{figs['ratios']}'>")
     for key, title in (("transp", "Transpiration"), ("snow", "Snow"), ("temp", "Temperature")):
         h.append(f"<h2>{title}</h2><img src='data:image/png;base64,{figs[key]}'>")
+    if "et" in figs:
+        h.append("<h2>Evapotranspiration, canopy snow and the snow budget</h2>" + budget.NOTE_HTML)
+        h.append("<table><tr><th>column</th><th class='l'>PFT</th><th>ET ATS [mm]</th><th>SA [mm]</th><th>ratio</th><th>daily r</th>"
+                 "<th>canopy snow peak ATS / SA [mm]</th><th>ground SWE peak ATS / SA [mm]</th><th>snowfall forcing / SA partition [mm]</th>"
+                 "<th>melt + outflow ATS / SA [mm]</th><th>cold-hour closure error ATS / SA [% of snowfall]</th></tr>")
+        for r in results:
+            b = r.get("budget")
+            if not b:
+                continue
+            h.append(f"<tr><td>{r['column']}</td><td class='l'>{r['pft']}</td><td>{R.fmt(b['ats']['et_total_mm'], '.0f')}</td>"
+                     f"<td>{R.fmt(b['sa']['et_total_mm'], '.0f')}</td><td>{R.fmt(b['et_ratio'])}</td><td>{R.fmt(b['et_corr_daily'])}</td>"
+                     f"<td>{R.fmt(b['ats']['canopy_snow_peak_mm'], '.1f')} / {R.fmt(b['sa']['canopy_snow_peak_mm'], '.1f')}</td>"
+                     f"<td>{R.fmt(b['ats']['ground_swe_peak_mm'], '.0f')} / {R.fmt(b['sa']['ground_swe_peak_mm'], '.0f')}</td>"
+                     f"<td>{R.fmt(b['snowfall_forcing_mm'], '.0f')} / {R.fmt(b['snowfall_sa_mm'], '.0f')}</td>"
+                     f"<td>{R.fmt(b['ats']['melt_and_outflow_mm'], '.0f')} / {R.fmt(b['sa']['melt_and_outflow_mm'], '.0f')}</td>"
+                     f"<td>{R.fmt(100 * b['ats']['cold_residual_fraction'], '+.1f')} / {R.fmt(100 * b['sa']['cold_residual_fraction'], '+.1f')}</td></tr>")
+        h.append("</table>")
+        ok = [r["budget"] for r in results if r.get("budget")]
+        if ok:
+            fc = sum(b["sa"]["cold_snowfall_mm"] for b in ok)
+            rc = sum(b["sa"]["cold_residual_mm"] for b in ok)
+            if meta.get("snow_redistribution", True):
+                h.append("<p class='note'>The standalone moves snow between the columns of the hillslope and ATS does not, so a column's standalone "
+                         "budget does not close by itself (its residual is the lateral snow gain or loss, positive for a column that loses snow); "
+                         f"summed over the {len(ok)} columns the standalone's cold-hour residual is {rc:+.1f} mm of {fc:.0f} mm snowfall "
+                         f"({100 * rc / fc:+.1f}%), the closure of the whole slope. ATS snowfall: {ok[0]['snowfall_source']}.</p>")
+            else:
+                h.append("<p class='note'>Snow redistribution between the columns is switched off in the standalone "
+                         "(<code>snowRedist_model = .false.</code>) as it is absent in ATS, so each column's budget closes on its own "
+                         f"(standalone cold-hour residual summed over the {len(ok)} columns: {rc:+.1f} mm of {fc:.0f} mm snowfall, {100 * rc / fc:+.1f}%). "
+                         f"ATS snowfall: {ok[0]['snowfall_source']}.</p>")
+        for key, title in (("et", "Evapotranspiration"), ("canopy_snow", "Canopy snow"), ("snow_budget", "Snow budget")):
+            h.append(f"<h3>{title}</h3><img src='data:image/png;base64,{figs[key]}'>")
     h.append("<h2>ATS run health</h2>")
     h.append("<table>" + "".join(f"<tr><td class='l'>{html.escape(k)}</td><td class='l'>{html.escape(str(v))}</td></tr>"
                                  for k, v in health.items()) + "</table>")
@@ -300,7 +405,12 @@ def build(case, name, out=None, check=False):
         "transp": R.png(figure_transp(meta, results, shifts), out / "figures" / f"{name}_transpiration.png"),
         "snow": R.png(figure_snow(meta, results, shifts), out / "figures" / f"{name}_snow.png"),
         "temp": R.png(figure_temperature(meta, results, ats, sa), out / "figures" / f"{name}_temperature.png"),
+        "lai": R.png(figure_lai(meta, results), out / "figures" / f"{name}_lai.png"),
     }
+    if any(r["budget"] for r in results):
+        figs["et"] = R.png(figure_et(meta, results), out / "figures" / f"{name}_et.png")
+        figs["canopy_snow"] = R.png(figure_canopy_snow(meta, results), out / "figures" / f"{name}_canopy_snow.png")
+        figs["snow_budget"] = R.png(figure_snow_budget(meta, results), out / "figures" / f"{name}_snow_budget.png")
     page(name, meta, results, shifts, health, figs, out / f"{name}.html")
 
     def clean(x):

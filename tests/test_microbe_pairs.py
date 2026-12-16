@@ -280,7 +280,9 @@ class WritePairTests(unittest.TestCase):
         self.assertEqual(microbe.detect_build(ECOSIM, None, "fork")["name"], "fork")
         self.assertFalse(microbe.MERGED_BUILD["sp_phenol_input"])
         if b["name"] == "merged":
-            self.assertFalse(b["sp_phenol_input"])           # even where sp_phenol_in exists
+            # prescribed phenology is only usable where the standalone can keep its microbial model on with plants:
+            # never where the driver turns it off (even if sp_phenol_in exists), and where the opt-in flag exists, yes
+            self.assertEqual(b["sp_phenol_input"], b["lsp_microbes"])
             self.assertEqual((b["xradh_factor"], b["n_heter"], b["min_layers"]), (1.0, 8, 5))
             self.assertEqual(b["acetate_field"], "Acetate_vr")
 

@@ -6,7 +6,9 @@ Standard library only, so it also runs where the model executables are (the Dock
 import re
 from pathlib import Path
 
-from . import xmledit
+import numpy as np
+
+from . import litter, xmledit
 from .case import CaseError
 
 WORKSPACE = Path(__file__).resolve().parents[2]          # the ats-helper checkout
@@ -42,6 +44,30 @@ def end_time_days(text):
     if not value:
         raise CaseError("no cycle driver end time in the input")
     return float(value.group(1)) * {"d": 1.0, "s": 1 / 86400.0, "yr": 365.0}[units.group(1) if units else "s"]
+
+
+def evaluator_pfts(ev, name, xml_dir, n):
+    """the n components (one per PFT) of a surface evaluator: [(kind, value)], kind "const" (value) or "table"
+    (value: the 12 monthly values of the table's `monthly climatology` attribute, and the table's mean in 'mean')"""
+    node = xmledit.plist(ev, name)
+    holder = next((l for l in node.iter("ParameterList")
+                   if any(c.tag == "Parameter" and c.get("name") == "number of dofs" for c in l)), None)
+    if holder is None or int(xmledit.param(holder, "number of dofs").get("value")) != n:
+        raise CaseError(f"`{name}` must be a function of {n} components (`number of dofs` = {n}) for {n} PFTs")
+    out = []
+    for k in range(1, n + 1):
+        d = next((c for c in holder if c.tag == "ParameterList" and c.get("name") == f"dof {k} function"), None)
+        if d is None:
+            raise CaseError(f"`{name}` has no `dof {k} function`")
+        tab = next((l for l in d.iter("ParameterList") if l.get("name") == "function-tabular"), None)
+        if tab is not None:
+            out.append(("table",) + litter.read_monthly_table(tab, xml_dir))
+            continue
+        const = [p for p in d.iter("Parameter") if p.get("name") == "value"]
+        if len(const) != 1:
+            raise CaseError(f"`{name}` dof {k}: only a constant or a table of the monthly climatology can be matched")
+        out.append(("const", float(const[0].get("value"))))
+    return out
 
 
 def ats_parameters(root, xml_dir):
@@ -118,12 +144,36 @@ def ats_parameters(root, xml_dir):
         engine_file=engine,
         npfts=maybe(lambda: int(param(eco, "number of pfts").get("value"))),
     )
+    out["litter_mode"], out["litter_carbon"] = litter.read_litter(eco)
+    out["litter_series"] = any(c.get("name") == "litter mode" for c in eco)
+    out["lai_monthly"] = None
+    if out["prescribed"] and out["lai"] is None:             # a table (litter series): the monthly values behind it
+        table = litter.read_lai_table(ev, xml_dir)
+        if table is not None:
+            out["lai_monthly"] = table[0]
+            out["lai"] = float(table[0].mean())
     if out["forcing"] is None:
         raise CaseError("the EcoSIM PK has no `starting year` file: the hourly forcing file cannot be found")
     if engine is None:
         raise CaseError("the EcoSIM PK has no `engine input file` (the PFT parameter file)")
-    if out["prescribed"] and out["npfts"] not in (None, 1):
-        raise CaseError(f"the input has {out['npfts']} PFTs; the matched pair supports one PFT per column")
+    out["pfts"] = None
+    if out["prescribed"] and out["npfts"] not in (None, 1):         # several PFTs in the column: one component each
+        n = out["npfts"]
+        if not 1 < n <= 5:
+            raise CaseError(f"the input has {n} PFTs; the matched pair supports 1 to 5 per column")
+        lai = evaluator_pfts(ev, "surface-LAI", xml_dir, n)
+        sai = evaluator_pfts(ev, "surface-SAI", xml_dir, n)
+        veg = evaluator_pfts(ev, "surface-vegetation_type", xml_dir, n)
+        if any(v[0] != "const" or v[1] != int(v[1]) for v in veg) or any(s[0] != "const" for s in sai):
+            raise CaseError("surface-vegetation_type and surface-SAI must be constants (vegetation types whole numbers)")
+        out["pfts"] = [dict(row=int(v[1]), sai=s[1], lai=(l[1] if l[0] == "const" else l[2]),
+                            lai_monthly=(None if l[0] == "const" else l[1])) for l, s, v in zip(lai, sai, veg)]
+        out["lai"] = sum(p["lai"] for p in out["pfts"])
+        out["sai"] = sum(p["sai"] for p in out["pfts"])
+        out["vegetation_type"] = out["pfts"][0]["row"]
+        monthly = [p["lai_monthly"] if p["lai_monthly"] is not None else [p["lai"]] * 12 for p in out["pfts"]]
+        out["lai_monthly"] = (None if all(p["lai_monthly"] is None for p in out["pfts"])
+                              else sum(np.asarray(m, float) for m in monthly))
     if out["prescribed"] and None in (out["lai"], out["sai"], out["vegetation_type"]):
         raise CaseError("prescribed phenology needs constant `surface-LAI`, `surface-SAI` and "
                         "`surface-vegetation_type` evaluators in the input")

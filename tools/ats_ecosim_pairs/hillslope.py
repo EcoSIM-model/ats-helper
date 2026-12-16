@@ -22,6 +22,7 @@ Needs numpy, h5py and netCDF4 (and the ATS meshing tools).
 import json
 import math
 import os
+import re
 import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -30,6 +31,7 @@ import h5py
 import netCDF4
 import numpy as np
 
+from . import budget_obs, litter
 from . import namelist as nlmod
 from .case import BOTTOM_OFFSET, CaseError
 from .pairs import copy_structure, meshing_ats_module, water_viscosity
@@ -192,29 +194,41 @@ def plan_hillslope(test, cfg, ecosim, populations):
     psi_fc = float(np.asarray(g["PSIFC"], float).ravel()[unit])
     psi_wp = float(np.asarray(g["PSIWP"], float).ravel()[unit])
 
-    # prescribed phenology: one PFT per column, monthly LAI, SAI and height
+    # prescribed phenology: one or several PFTs per column (maxpfts slots), monthly LAI, SAI and height of each
     sp = netCDF4.Dataset(files["phenology"])
     sp.set_auto_mask(False)
     try:
-        if sp.dimensions["year"].size != 1 or sp.dimensions["maxpfts"].size != 1:
-            raise CaseError(f"{name}: the phenology file must be a one-year climatology with one PFT per column")
+        if sp.dimensions["year"].size != 1:
+            raise CaseError(f"{name}: the phenology file must be a one-year climatology")
+        npft = int(sp.dimensions["maxpfts"].size)
         sp_unit = {k: np.asarray(sp[k][...]) for k in ("NH1", "pft_type", "PlantPopuLive_pft", "LAI", "SAI", "HTOP")}
+        nz = np.asarray(sp["NZ"][...]).astype(int).ravel() if "NZ" in sp.variables else np.full(ncol, npft)
     finally:
         sp.close()
+    if np.any(nz != npft):
+        raise CaseError(f"{name}: every column must prescribe all {npft} PFT slots of the phenology file (NZ = {sorted(set(nz))}); "
+                        "the coupling gives every column the same number of PFTs")
     sp_order = np.argsort(sp_unit["NH1"].astype(int))
-    codes = [b"".join(sp_unit["pft_type"][0, u, 0]).decode().strip("\x00 ") for u in sp_order]
+    slot_codes = [[b"".join(sp_unit["pft_type"][0, u, k]).decode().strip("\x00 ") for k in range(npft)] for u in sp_order]
     pft_names = _pft_names(files["pft"])
     heights_table = _pft_heights(files["pft"])
     root_types = _pft_root_types(files["pft"])
-    rows = []
-    for c, code in enumerate(codes, start=1):
-        if code not in pft_names:
-            raise CaseError(f"{name}: column {c}: PFT {code!r} is not in {files['pft'].name}")
-        rows.append(pft_names.index(code) + 1)
-    lai = np.array([sp_unit["LAI"][0, u, 0, :] for u in sp_order], float)
-    sai = np.array([sp_unit["SAI"][0, u, 0, :] for u in sp_order], float)
-    htop = np.array([sp_unit["HTOP"][0, u, 0, :] for u in sp_order], float)
-    pop = np.array([sp_unit["PlantPopuLive_pft"][0, u, 0] for u in sp_order], float)
+    slot_rows = []
+    for c, cc in enumerate(slot_codes, start=1):
+        for code in cc:
+            if code not in pft_names:
+                raise CaseError(f"{name}: column {c}: PFT {code!r} is not in {files['pft'].name}")
+        slot_rows.append([pft_names.index(code) + 1 for code in cc])
+    lai_p = np.array([[sp_unit["LAI"][0, u, k, :] for k in range(npft)] for u in sp_order], float)     # (column, slot, month)
+    sai_p = np.array([[sp_unit["SAI"][0, u, k, :] for k in range(npft)] for u in sp_order], float)
+    htop_p = np.array([[sp_unit["HTOP"][0, u, k, :] for k in range(npft)] for u in sp_order], float)
+    pop_p = np.array([[sp_unit["PlantPopuLive_pft"][0, u, k] for k in range(npft)] for u in sp_order], float)
+    # one PFT per column keeps its old per-column layout (a code, a row, a number); several are per-column lists
+    lai, sai, htop = lai_p.sum(axis=1), sai_p.sum(axis=1), htop_p.max(axis=1)      # the column totals (the report's LAI)
+    codes = [cc[0] if npft == 1 else "+".join(cc) for cc in slot_codes]
+    rows = [r[0] if npft == 1 else r for r in slot_rows]
+    pop, pop_file = pop_p.copy(), pop_p.copy()
+    heights_slot = [[float(heights_table[r - 1]) for r in rr] for rr in slot_rows]
 
     years = list(cfg["years"])
     ndays = int(cfg["days"])
@@ -274,22 +288,27 @@ def plan_hillslope(test, cfg, ecosim, populations):
 
     populations = populations or {}
     assumed_population = []
-    pop_file = pop.copy()
     for c in range(ncol):
-        pop[c] = COUPLED_POPULATION[int(root_types[rows[c] - 1]) - 1]          # what the coupled path uses
-        given = next((populations[k] for k in (name, codes[c], f"c{c + 1}") if k in populations), None)
-        if given is not None:
-            pop[c] = given
+        for k in range(npft):
+            pop[c, k] = COUPLED_POPULATION[int(root_types[slot_rows[c][k] - 1]) - 1]       # what the coupled path uses
+            given = next((populations[q] for q in (name, slot_codes[c][k], f"c{c + 1}", f"c{c + 1}:{k + 1}")
+                          if q in populations), None)
+            if given is not None:
+                pop[c, k] = given
 
     own_co2 = nl.get("atm_co2_fix")                       # a namelist that fixes its own CO2 keeps it, in both models
     co2_ppm = float(own_co2) if isinstance(own_co2, (int, float)) and own_co2 > 0 else cfg.get("co2_ppm")
 
+    litter_mode, litter_carbon = litter.read_directive(test.source.read_text())
     return dict(
-        co2_ppm=co2_ppm,
+        co2_ppm=co2_ppm, litter_mode=litter_mode, litter_carbon=litter_carbon,
+        litter_series=bool(re.search(r"^\s*!\s*ats_pairs:", test.source.read_text(), re.M)),
         test=test, nl=nl, groups=groups, files=files, ncol=ncol, dx=dx, width=width, x_nodes=x_nodes, z_nodes=z_nodes,
         centers=centers, slope_deg=slope_deg, aspect=aspect, n=n, dz=dz, bottoms=bottoms, depth=float(bottoms[-1]),
         soil=soil, phi=phi, theta_fc=theta_fc, theta_wp=theta_wp, vg=vg, perm=perm, psi_fc=psi_fc, psi_wp=psi_wp,
-        codes=codes, rows=rows, lai=lai, sai=sai, htop=htop, pop=pop, pop_file=pop_file, heights_table=[float(heights_table[r - 1]) for r in rows],
+        codes=codes, rows=rows, lai=lai, sai=sai, htop=htop, pop=pop, pop_file=pop_file,
+        heights_table=[h[0] if npft == 1 else h for h in heights_slot],
+        npft=npft, slot_codes=slot_codes, slot_rows=slot_rows, lai_p=lai_p, sai_p=sai_p, htop_p=htop_p, heights_slot=heights_slot,
         years=years, ndays=ndays, latitude=latitude, noon=noon, wind_height=wind_height, forcing=forcing,
         T0=T0, bottom_T=bottom_T, atca=atca, wt=wt, sides=sides, runoff=runoff, unit_order=[int(u) for u in order],
         particle_density=pd, assumed_population=assumed_population, ats_engine=files["pft"])
@@ -333,6 +352,11 @@ def write_mesh(plan, path, ats_src):
     m3.write_exodus(str(path))
 
 
+def slot_header(plan, name, c, k):
+    """the forcing dataset of the LAI or SAI of PFT slot k of column c (0-based)"""
+    return f"{name} c{c + 1} [m2 m^-2]" if plan["npft"] == 1 else f"{name} c{c + 1} p{k + 1} [m2 m^-2]"
+
+
 def write_forcing(plan, path):
     """ATS hourly forcing from the climate file, with the daily LAI and SAI of every column"""
     f = plan["forcing"]
@@ -352,9 +376,10 @@ def write_forcing(plan, path):
             h[key] = np.array([val])
         nyears = len(plan["years"])
         for c in range(plan["ncol"]):
-            for name, monthly in (("LAI", plan["lai"][c]), ("SAI", plan["sai"][c])):
-                daily = daily_phenology(monthly, 365)                           # a climatology: every year the same
-                h[f"{name} c{c + 1} [m2 m^-2]"] = np.tile(np.repeat(daily, 24), nyears)
+            for k in range(plan["npft"]):
+                for name, monthly in (("LAI", plan["lai_p"][c, k]), ("SAI", plan["sai_p"][c, k])):
+                    daily = daily_phenology(monthly, 365)                       # a climatology: every year the same
+                    h[slot_header(plan, name, c, k)] = np.tile(np.repeat(daily, 24), nyears)
         h.attrs["calendar"] = "365_day"
         h.attrs["time convention"] = ("time [s] = 0 at 00:00 of the start date; values are hourly means stamped at the "
                                       "start of the hour (the layout of EcoSIM's hourly climate file); generated by "
@@ -502,12 +527,15 @@ def build_xml(plan, pair, mesh, forcing_h5, template_text, pft_file):
     eco = plist(pks, "EcoSIM for ATS")
     set_param(eco, "EcoSIM precipitation", "true", "bool")
     set_param(eco, "prescribe phenology", "true", "bool")
-    set_param(eco, "number of pfts", "1", "int")
+    set_param(eco, "number of pfts", str(plan["npft"]), "int")
     set_param(eco, "engine input file", os.path.relpath(pft_file, ats_run), "string")
     set_param(eco, "wind speed reference height [m]", plan["wind_height"], "double")
     if plan.get("co2_ppm") is not None:                    # mol/mol; the standalone namelist gets the same value as atm_co2_fix
         set_param(eco, "atmospheric CO2", repr(plan["co2_ppm"] * 1e-6), "double")
     set_param(eco, "visualize ecosim state", "{canopy_water_potential, canopy_temperature}", "Array(string)")
+    if plan["litter_series"]:
+        set_param(eco, "litter mode", plan["litter_mode"], "int")
+        set_param(eco, "initial litter carbon [g C m^-2]", float(plan["litter_carbon"]), "double")
     for sub in eco:
         if sub.tag == "ParameterList" and sub.get("name") in ("starting year", "starting day of year [0-364]",
                                                                "starting hour [h]", "latitude [degrees]", "solar noon [h]"):
@@ -538,12 +566,18 @@ def build_xml(plan, pair, mesh, forcing_h5, template_text, pft_file):
     # ---- plants: vegetation type, LAI and SAI of each column
     def per_column(inner):
         return [(f"column_{c + 1}", f"column_{c + 1}", inner(c)) for c in range(ncol)]
+    def slots(c, inner):                    # the function of a column: one component per PFT slot when there are several
+        if plan["npft"] == 1:
+            return inner(0)
+        return (f'<Parameter name="number of dofs" type="int" value="{plan["npft"]}"/>'
+                + "".join(f'<ParameterList name="dof {k + 1} function" type="ParameterList">{inner(k)}</ParameterList>'
+                          for k in range(plan["npft"])))
     replace_child(ev, evaluator("surface-vegetation_type", "independent variable",
-                                per_column(lambda c: constant_function(float(plan["rows"][c])))))
+                                per_column(lambda c: slots(c, lambda k: constant_function(float(plan["slot_rows"][c][k]))))))
     replace_child(ev, evaluator("surface-LAI", "independent variable",
-                                per_column(lambda c: tabular_function(rel_forcing, f"LAI c{c + 1} [m2 m^-2]"))))
+                                per_column(lambda c: slots(c, lambda k: tabular_function(rel_forcing, slot_header(plan, "LAI", c, k))))))
     replace_child(ev, evaluator("surface-SAI", "independent variable",
-                                per_column(lambda c: tabular_function(rel_forcing, f"SAI c{c + 1} [m2 m^-2]"))))
+                                per_column(lambda c: slots(c, lambda k: tabular_function(rel_forcing, slot_header(plan, "SAI", c, k))))))
 
     # ---- forcing files
     for node in root.iter("Parameter"):
@@ -619,6 +653,14 @@ def build_xml(plan, pair, mesh, forcing_h5, template_text, pft_file):
     for c in list(obs):
         if c.get("name") == "subsurface properties":
             obs.remove(c)
+    for c in list(obs):
+        if c.get("name") == "water budget":
+            obs.remove(c)
+    obs.append(ET.fromstring(budget_obs.observation_xml([f"column_{c + 1}" for c in range(ncol)],
+                                                        lambda k: f"_c{k + 1}", indent=0)))
+    if plan["litter_series"]:                                # the litter ledger and surface state of every column
+        obs.append(ET.fromstring(litter.observation_xml([f"column_{c + 1}" for c in range(ncol)],
+                                                        lambda k: f"_c{k + 1}", indent=0)))
     ET.indent(root, space="  ")
     header = (f"<!--\nATS-EcoSIM input of the {ncol}-column landscape {plan['test'].name}, generated by tools/ats_pairs.py pair\n"
               f"from {plan['test'].source.name}; do not edit.\n{n} soil layers over {plan['depth']:g} m, EcoSIM partitions "
@@ -651,8 +693,11 @@ def write_grid(plan, path, cfg):
         dst[key][...] = layers(0.0)                           # mineral soil without organic matter, as the coupled path
     for key in ("RSCf", "RSNf", "RSPf", "RSCw", "RSNw", "RSPw", "RSCm", "RSNm", "RSPm"):
         dst[key][...] = 0.0                                   # no surface litter
+    litter.set_grid_litter(dst, plan["litter_mode"], plan["litter_carbon"])    # the litter modes >= 1 start with litter
     dst.history = ("Generated by tools/ats_pairs.py pair from the grid file of the namelist: start temperature, "
-                   "no snow, no ice, no organic matter or litter, soil albedo " + f"{cfg['soil_albedo']:g}")
+                   "no snow, no ice, no organic matter, "
+                   + (f"surface litter {plan['litter_carbon']:g} g C m-2" if plan["litter_mode"] else "no litter")
+                   + f", soil albedo {cfg['soil_albedo']:g}")
     dst.close()
 
 
@@ -666,8 +711,9 @@ def write_phenology(plan, path):
     nh1 = np.asarray(sp["NH1"][...]).astype(int)
     sp.close()
     for u, col in enumerate(nh1):
-        dst["HTOP"][0, u, 0, :] = plan["heights_table"][col - 1]
-        dst["PlantPopuLive_pft"][0, u, 0] = plan["pop"][col - 1]
+        for k in range(plan["npft"]):
+            dst["HTOP"][0, u, k, :] = plan["heights_slot"][col - 1][k]
+            dst["PlantPopuLive_pft"][0, u, k] = plan["pop"][col - 1][k]
     dst.close()
 
 
@@ -680,6 +726,8 @@ def write_standalone_namelist(plan, pair, cfg):
             raise CaseError(f"the path {rel(path)!r} is longer than 128 characters; EcoSIM truncates file names")
     years = plan["years"]
     fields = list(cfg["history_fields"]) + [f for f in ("ECO_LAI_col", "ECO_SAI_col") if f not in cfg["history_fields"]]
+    if plan["litter_series"]:
+        fields += [f for f in litter.HISTORY_PHYSICS + litter.HISTORY_LITTER if f not in fields]
     ndays = plan["ndays"]
     eco = {
         "case_name": plan["test"].name,
@@ -693,6 +741,7 @@ def write_standalone_namelist(plan, pair, cfg):
         "hist_fincl1": fields,
         "hist_mfilt": ndays * 24,
         "hist_nhtfrq": 1,
+        "snowRedist_model": False,        # no snow drift between the columns, as in ATS (EcoSIM's standalone default is on)
     }
     if plan.get("co2_ppm") is not None:
         eco["atm_co2_fix"] = plan["co2_ppm"]
@@ -721,8 +770,10 @@ def write_pair(case, plan, cfg, ecosim, ats_src):
     meta = dict(
         name=test.name, kind="hillslope", columns=plan["ncol"], bare=False, group="landscape",
         pft=plan["codes"], row=plan["rows"], lai=float(np.mean(plan["lai"])), sai=float(np.mean(plan["sai"])),
-        height=plan["heights_table"], population=[float(v) for v in plan["pop"]],
-        population_file=[float(v) for v in plan["pop_file"]], forcing="forcing.h5",
+        height=plan["heights_table"], population=_per_column(plan["pop"], plan["npft"]),
+        population_file=_per_column(plan["pop_file"], plan["npft"]), forcing="forcing.h5",
+        npft=plan["npft"], pft_slots=plan["slot_codes"], row_slots=plan["slot_rows"],
+        lai_slots=[[[float(x) for x in m] for m in col] for col in plan["lai_p"]],
         ndays=plan["ndays"], years=plan["years"], start_temperature=plan["T0"], bottom_temperature=plan["bottom_T"],
         layers=plan["n"], depth=plan["depth"], dz=[float(v) for v in plan["dz"]],
         dx=[float(v) for v in plan["dx"]], width=plan["width"], x_nodes=[float(v) for v in plan["x_nodes"]],
@@ -730,8 +781,20 @@ def write_pair(case, plan, cfg, ecosim, ats_src):
         cell_order="layer-major: ATS cell = layer * columns + column (the element blocks of the mesh are the layers)",
         porosity=[float(v) for v in plan["phi"]], water_table_z=plan["wt"]["z"] if plan["wt"] else None,
         vg=[dict(alpha=float(a), n=float(n_), sr=float(sr)) for a, n_, sr in plan["vg"]],
+        snow_redistribution=False,
+        litter_mode=plan["litter_mode"], litter_carbon=plan["litter_carbon"], lai_monthly=[[float(x) for x in r] for r in plan["lai"]],
     )
     (pair / "pair.json").write_text(json.dumps(meta, indent=1) + "\n")
+
+
+def _per_column(a, npft):
+    """a (column, slot) array as a list per column: numbers for one PFT per column, lists for several"""
+    return [float(r[0]) if npft == 1 else [float(x) for x in r] for r in np.asarray(a)]
+
+
+def _g(x):
+    """a number, or the numbers of the PFT slots of a column joined by ' / '"""
+    return " / ".join(f"{v:g}" for v in np.atleast_1d(x))
 
 
 def describe(plan):
@@ -746,9 +809,9 @@ def write_readme(path, plans, cfg):
     first = plans[0]
     wt = first["wt"]
     rows = "\n".join(
-        f"| {c + 1} | {first['codes'][c]} | {first['rows'][c]} | {first['dx'][c]:g} | {first['slope_deg'][c]:g} | "
-        f"{first['z_nodes'][c]:.2f} → {first['z_nodes'][c + 1]:.2f} | {first['pop'][c]:g} | "
-        f"{first['heights_table'][c]:g} (file {np.mean(first['htop'][c]):g}) |" for c in range(first["ncol"]))
+        f"| {c + 1} | {first['codes'][c]} | {' / '.join(str(r) for r in np.atleast_1d(first['rows'][c]))} | {first['dx'][c]:g} | {first['slope_deg'][c]:g} | "
+        f"{first['z_nodes'][c]:.2f} → {first['z_nodes'][c + 1]:.2f} | {_g(first['pop'][c])} | "
+        f"{_g(first['heights_table'][c])} (file {np.mean(first['htop'][c]):g}) |" for c in range(first["ncol"]))
     layers = "\n".join(
         f"| {k + 1} | {first['dz'][k]:.3f} | {first['phi'][k]:.4f} | {first['theta_fc'][k]:.4f} | {first['theta_wp'][k]:.4f} | "
         f"{first['vg'][k][0]:.3e} | {first['vg'][k][1]:.3f} | {first['vg'][k][2]:.3f} | {first['perm'][k]:.3e} |"
@@ -772,7 +835,7 @@ Generated by `tools/ats_pairs.py pair`; do not edit by hand. Each pair is in `pa
 The surface elevation is integrated from the slopes as EcoSIM does (`StartsMod.F90`); the lowest node is z = 0.
 The height is that of the PFT parameter file, which the coupled path uses; the phenology file's own height
 is replaced in the standalone copy. ATS has no population input: the coupled path uses a default per root biome
-(`SetRootProfileZ`), so the standalone copy gets the same population in place of the file's ({', '.join(f"{v:g}" for v in first['pop_file'])}).
+(`SetRootProfileZ`), so the standalone copy gets the same population in place of the file's ({'; '.join(_g(v) for v in first['pop_file'])}).
 `--population CODE=VALUE` changes only the standalone side.
 
 ## Soil layers (the same in every column)
@@ -796,6 +859,7 @@ wilting point. k is the grid file's SCNV converted as the column pairs do (k = K
 | water table | {'a horizontal stationary water table ' + format(wt['depth_at_lowest'], 'g') + ' m below the lowest column surface (z = ' + format(wt['z'], '.3f') + ' m); ATS: hydrostatic pressure on the east and south faces of the columns whose soil reaches it' if wt else 'none'} |
 | surface runoff | out of the east end (the grid's RCHQEG = {first['runoff']['east']:g}); ATS: zero-gradient outlet at the east end |
 | soil | mineral, no organic matter or litter; soil albedo {cfg['soil_albedo']:g} |
+| snow | the standalone's snow redistribution between the columns is switched off (`snowRedist_model = .false.`); ATS has none, so each column keeps its own snow in both models |
 | slope and aspect | EcoSIM-in-ATS takes them from the ATS surface (`SetGroundSlopeAspect`), so the solar geometry of every column is the standalone's |
 
 ## Not matched
